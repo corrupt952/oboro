@@ -1,0 +1,25 @@
+min_version = "2026.7.12"
+
+[tools]
+go = "1.27.5"
+"aqua:golangci/golangci-lint" = "2.16.0"
+
+[tasks.build]
+description = "Build standalone lua CLI"
+run = "CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o lua ./cmd/lua"
+
+[tasks.test]
+description = "Run all Go tests"
+run = "go test -count=1 ./..."
+
+[tasks.test-short]
+description = "Run fast Go tests (-short)"
+run = "go test -short -count=1 ./..."
+
+[tasks.test-race]
+description = "Run race-detector tests (-race -short)"
+run = "go test -race -short -count=1 ./..."
+
+[tasks.lint]
+description = "Run golangci-lint"
+run = "golangci-lint run"

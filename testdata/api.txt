@@ -1,0 +1,152 @@
+const HookCall HookEvent
+const HookCount HookEvent
+const HookLine HookEvent
+const HookReturn HookEvent
+const KFalse Kind
+const KFloat Kind
+const KGoFn Kind
+const KInt Kind
+const KLight Kind
+const KLuaFn Kind
+const KNil Kind
+const KString Kind
+const KTable Kind
+const KThread Kind
+const KTrue Kind
+const KUserdata Kind
+const LibAll Lib
+const LibBase Lib
+const LibCoroutine Lib
+const LibDebug Lib
+const LibIO Lib
+const LibMath Lib
+const LibOS Lib
+const LibPackage Lib
+const LibSafe Lib
+const LibString Lib
+const LibTable Lib
+const LibUTF8 Lib
+field Error.Traceback string
+field Error.Value Value
+field HookInfo.Event HookEvent
+field HookInfo.Line int
+field HookInfo.Name string
+field HookInfo.Source string
+func As[T any](v Value) (T, error)
+func Call1[T any](g *State, fn any, args ...any) (T, error)
+func Compile(src string, name string) (*CompiledChunk, error)
+func CompileFile(path string) (*CompiledChunk, error)
+func CompileNamed(src string, file string) (*CompiledChunk, error)
+func Eval[T any](g *State, src string, args ...any) (T, error)
+func GetIn[T any](g *State, t *Table, path string) (T, error)
+func GetStrict[T any](g *State, path string) (T, error)
+func Get[T any](g *State, path string) (T, error)
+func New(opts ...Option) *State
+func RegisterType[T any](g *State, methods ...Methods) error
+func ViewSlice[T any](s []T) SliceView[T]
+func WithBinaryChunks() Option
+func WithContext(ctx context.Context) Option
+func WithLibs(libs Lib) Option
+func WithMemoryLimit(bytes int64) Option
+func WithStdout(w io.Writer) Option
+func WithStepLimit(n int64) Option
+func WithTimeout(d time.Duration) Option
+func WithoutEnv() Option
+method Coroutine.Done() bool
+method Coroutine.Resume(args ...any) (out []Value, err error)
+method Coroutine.ResumeContext(ctx context.Context, args ...any) ([]Value, error)
+method Coroutine.Status() string
+method Error.Error() string
+method Error.Is(target error) bool
+method Error.Line() int
+method Error.Unwrap() error
+method Function.Call(args ...any) ([]Value, error)
+method Function.CallContext(ctx context.Context, args ...any) ([]Value, error)
+method Function.Value() Value
+method Kind.String() string
+method Scope.NewFunction(name string, fn any) (Function, error)
+method Scope.Set(name string, v any) error
+method Scope.ToRef(p any) (Value, error)
+method SliceView.Len() int
+method State.Call(fn any, args ...any) ([]Value, error)
+method State.CallContext(ctx context.Context, fn any, args ...any) ([]Value, error)
+method State.Close()
+method State.Convert(v Value, dst any) error
+method State.ConvertAll(vals []Value, dst ...any) error
+method State.ConvertStrict(v Value, dst any) error
+method State.DoFile(path string, args ...any) ([]Value, error)
+method State.DoString(src string, args ...any) ([]Value, error)
+method State.Flush() error
+method State.Get(name string) Value
+method State.Globals() *Table
+method State.Interrupt(msg string)
+method State.Load(src string, name string) (Function, error)
+method State.LoadChunk(c *CompiledChunk) (Function, error)
+method State.LoadChunkEnv(c *CompiledChunk, env *Table) (Function, error)
+method State.LoadEnv(src string, name string, env *Table) (Function, error)
+method State.LoadFile(path string) (Function, error)
+method State.LoadNamed(src string, file string) (Function, error)
+method State.NewCoroutine(fn any) (*Coroutine, error)
+method State.NewFunction(name string, fn any) (Function, error)
+method State.NewTable() *Table
+method State.NewTableCap(narr int, nhash int) *Table
+method State.RemoveHook()
+method State.Scope(fn func(s *Scope) error) error
+method State.Set(name string, v any) error
+method State.SetHook(on HookEvent, count int, fn func(HookInfo) error)
+method State.SetIn(t *Table, key any, v any) error
+method State.SetMemoryLimit(bytes int64)
+method State.SetMetatable(t *Table, m *Table)
+method State.SetRef(name string, p any) error
+method State.ToRef(p any) (Value, error)
+method State.ToValue(v any) (Value, error)
+method State.UsedMemory() int64
+method Table.All() iter.Seq2[Value, Value]
+method Table.Append(v any) error
+method Table.Get(key any) Value
+method Table.Len() int
+method Table.Metatable() *Table
+method Table.RawGet(key Value) Value
+method Table.RawGetInt(i int64) Value
+method Table.RawSet(key Value, v Value) error
+method Table.RawSetInt(i int64, v Value)
+method Table.Set(key any, v any) error
+method Table.SetMetatable(m *Table)
+method Table.Value() Value
+method Thread.Arg(i int) Value
+method Thread.Context() context.Context
+method Thread.Errorf(format string, a ...any)
+method Thread.NumArgs() int
+method Thread.Push(v any)
+method Thread.State() *State
+method Value.Float() (float64, bool)
+method Value.Int() (int64, bool)
+method Value.IsNil() bool
+method Value.Kind() Kind
+method Value.Str() (string, bool)
+method Value.String() string
+method Value.Table() (*Table, bool)
+method Value.Truthy() bool
+method Value.Type() string
+method Value.UserData() (any, bool)
+type CompiledChunk struct
+type Coroutine struct
+type Error struct
+type Function struct
+type GoFn func(L *Thread) int
+type HookEvent uint8
+type HookInfo struct
+type Kind uint8
+type Lib uint32
+type Methods map[string]any
+type Option
+type Scope struct
+type SliceView struct
+type State struct
+type Table struct
+type Thread struct
+type Value struct
+var ErrMemoryLimit error
+var ErrStepLimit error
+var ErrSyntax error
+var Nil Value

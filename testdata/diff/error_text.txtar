@@ -1,0 +1,307 @@
+-- error_lib_args.lua --
+local function E(f,...) print(select(2,pcall(f,...))) end
+E(string.rep,"x",1.5) E(string.rep,"x","y") E(string.char,"a") E(string.byte) E(math.floor,"a") E(math.floor) E(math.floor,{}) E(math.random,0,1,2) E(math.random,2,1) E(math.tointeger) E(math.max) E(math.fmod,1,0) E(math.fmod,1) E(math.abs) E(tostring) E(type) E(setmetatable,{},1) E(getmetatable) E(rawget,1,1) E(rawequal,1) E(select) E(select,"x") E(table.concat,1) E(table.concat,{1},1,{}) E(table.sort,1) E(utf8.char,-1) E(utf8.codepoint,"abc",4) E(utf8.len,"abc",5) E(utf8.char,"x") E(os.time,{}) E(os.time,{year=2020}) E(os.time,{year=2020,month="x",day=1}) E(os.time,{year=2020,month=1.5,day=1}) E(os.date,"%Ez") E(os.date,"%Q") E(io.open,"/x","zz") E(io.lines,"/nonexistent") E(load,1) E(load,"x","n","q",{}) E(collectgarbage,"foo") E(string.format,"%d","1.5") E(string.format,"%c","x") E(coroutine.wrap,1) E(next,1) E(ipairs) E(tonumber,"z",99) E(tonumber,{},10) E(("x").rep,"x",-1,{}) E(string.gsub,"x","x","x",{}) E(math.ult,1.5,1) E(string.len,nil) E(io.write,{}) E(assert) E(dofile,"/nonexistent") E(require,5==5 and "a.b.nonexistent" and nil)
+print(io.open("/nonexistent/x")) print(loadfile("/nonexistent")) print(os.remove("/nonexistent/x")) print(os.rename("/nonexistent/x","/nonexistent/y"))
+-- error_lib_args.out --
+bad argument #2 to 'string.rep' (number has no integer representation)
+bad argument #2 to 'string.rep' (number expected, got string)
+bad argument #1 to 'string.char' (number expected, got string)
+bad argument #1 to 'string.byte' (string expected, got no value)
+bad argument #1 to 'math.floor' (number expected, got string)
+bad argument #1 to 'math.floor' (number expected, got no value)
+bad argument #1 to 'math.floor' (number expected, got table)
+wrong number of arguments
+bad argument #1 to 'math.random' (interval is empty)
+bad argument #1 to 'math.tointeger' (value expected)
+bad argument #1 to 'math.max' (value expected)
+bad argument #2 to 'math.fmod' (zero)
+bad argument #2 to 'math.fmod' (number expected, got no value)
+bad argument #1 to 'math.abs' (number expected, got no value)
+bad argument #1 to 'tostring' (value expected)
+bad argument #1 to 'type' (value expected)
+bad argument #2 to 'setmetatable' (nil or table expected, got number)
+bad argument #1 to 'getmetatable' (value expected)
+bad argument #1 to 'rawget' (table expected, got number)
+bad argument #2 to 'rawequal' (value expected)
+bad argument #1 to 'select' (number expected, got no value)
+bad argument #1 to 'select' (number expected, got string)
+bad argument #1 to 'table.concat' (table expected, got number)
+bad argument #3 to 'table.concat' (number expected, got table)
+bad argument #1 to 'table.sort' (table expected, got number)
+bad argument #1 to 'utf8.char' (value out of range)
+bad argument #3 to 'utf8.codepoint' (out of bounds)
+bad argument #2 to 'utf8.len' (initial position out of bounds)
+bad argument #1 to 'utf8.char' (number expected, got string)
+field 'year' missing in date table
+field 'month' missing in date table
+field 'month' is not an integer
+field 'month' is not an integer
+bad argument #1 to 'os.date' (invalid conversion specifier '%Ez')
+bad argument #1 to 'os.date' (invalid conversion specifier '%Q')
+bad argument #2 to 'io.open' (invalid mode)
+cannot open file '/nonexistent' (No such file or directory)
+nil	[string "1"]:1: unexpected symbol near '1'
+nil	attempt to load a text chunk (mode is 'q')
+bad argument #1 to 'collectgarbage' (invalid option 'foo')
+bad argument #2 to 'string.format' (number has no integer representation)
+bad argument #2 to 'string.format' (number expected, got string)
+bad argument #1 to 'coroutine.wrap' (function expected, got number)
+bad argument #1 to 'next' (table expected, got number)
+bad argument #1 to 'ipairs' (value expected)
+bad argument #2 to 'tonumber' (base out of range)
+bad argument #1 to 'tonumber' (string expected, got table)
+bad argument #3 to 'string.rep' (string expected, got table)
+bad argument #4 to 'string.gsub' (number expected, got table)
+bad argument #1 to 'math.ult' (number has no integer representation)
+bad argument #1 to 'string.len' (string expected, got nil)
+bad argument #1 to 'io.write' (string expected, got table)
+bad argument #1 to 'assert' (value expected)
+cannot open /nonexistent: No such file or directory
+bad argument #1 to 'require' (string expected, got nil)
+nil	/nonexistent/x: No such file or directory	2
+nil	cannot open /nonexistent: No such file or directory
+nil	/nonexistent/x: No such file or directory	2
+nil	No such file or directory	2
+-- error_names.lua --
+local function E(f,...) print(select(2,pcall(f,...))) end local up local t={}
+E(function() local a; a.b=1 end) E(function() up.x=1 end) E(function() return up.x end) E(function() glob.x=1 end) E(function() t.x.y=1 end) E(function() return t.x.y.z end) E(function() t[1][2]=3 end) E(function() local k="q" return t[k].z end)
+E(function() glob() end) E(function() t.foo() end) E(function() t:bar() end) E(function() local l; l() end) E(function() up() end) E(function() (1)() end) E(function() ("x")() end) E(function() t.a.b() end) E(function() ("x"):nope() end) E(function() t[1]() end) E(function() math.foo(1) end)
+E(function() return up+1 end) E(function() local z={} return z*2 end) E(function() return t.n-1 end) E(function() return glob/2 end) E(function() return 1+t end) E(function() return -t.n end) E(function() return #glob end) E(function() return ~t.k end) E(function() return "a"..glob end) E(function() return t.q.."a" end) E(function() return up.."a" end) E(function() return "abc"+1 end) E(function() local s="x" return s-1 end) E(function() return 1.5|1 end) E(function() local f=2.5 return f<<1 end) E(function() return 2^70&1 end) E(function() return t|1 end)
+E(function() return 1<t end) E(function() return t<t end) E(function() return "a"<1 end) E(function() return nil<=nil end) E(function() return true<false end) E(function() return print<print end)
+E(function() local a={} a.b.c.d=1 end) E(function() for i=1,10 do local x=i..nil end end) E(function(p) return p.q end) E(function(...) local a=... return a.x end) E(function() return (up or t).x.y end) E(function() return _ENV.zz.y end) E(function() local _ENV={} return zz.y end) E(function() t[nil]=1 end) E(function() string.rep() end) E(function() ("x"):rep({}) end) E(function() ("x").rep() end) E(function() return 1//0 end) E(function() return 5%0 end)
+-- error_names.out --
+error_names.lua:2: attempt to index a nil value (local 'a')
+error_names.lua:2: attempt to index a nil value (upvalue 'up')
+error_names.lua:2: attempt to index a nil value (upvalue 'up')
+error_names.lua:2: attempt to index a nil value (global 'glob')
+error_names.lua:2: attempt to index a nil value (field 'x')
+error_names.lua:2: attempt to index a nil value (field 'x')
+error_names.lua:2: attempt to index a nil value (field 'integer index')
+error_names.lua:2: attempt to index a nil value (field '?')
+error_names.lua:3: attempt to call a nil value (global 'glob')
+error_names.lua:3: attempt to call a nil value (field 'foo')
+error_names.lua:3: attempt to call a nil value (method 'bar')
+error_names.lua:3: attempt to call a nil value (local 'l')
+error_names.lua:3: attempt to call a nil value (upvalue 'up')
+error_names.lua:3: attempt to call a number value
+error_names.lua:3: attempt to call a string value (constant 'x')
+error_names.lua:3: attempt to index a nil value (field 'a')
+error_names.lua:3: attempt to call a nil value (method 'nope')
+error_names.lua:3: attempt to call a nil value (field 'integer index')
+error_names.lua:3: attempt to call a nil value (field 'foo')
+error_names.lua:4: attempt to perform arithmetic on a nil value (upvalue 'up')
+error_names.lua:4: attempt to perform arithmetic on a table value (local 'z')
+error_names.lua:4: attempt to perform arithmetic on a nil value (field 'n')
+error_names.lua:4: attempt to perform arithmetic on a nil value (global 'glob')
+error_names.lua:4: attempt to perform arithmetic on a table value (upvalue 't')
+error_names.lua:4: attempt to perform arithmetic on a nil value (field 'n')
+error_names.lua:4: attempt to get length of a nil value (global 'glob')
+error_names.lua:4: attempt to perform bitwise operation on a nil value (field 'k')
+error_names.lua:4: attempt to concatenate a nil value (global 'glob')
+error_names.lua:4: attempt to concatenate a nil value (field 'q')
+error_names.lua:4: attempt to concatenate a nil value (upvalue 'up')
+error_names.lua:4: attempt to add a 'string' with a 'number'
+error_names.lua:4: attempt to sub a 'string' with a 'number'
+error_names.lua:4: number has no integer representation
+error_names.lua:4: number (local 'f') has no integer representation
+error_names.lua:4: number has no integer representation
+error_names.lua:4: attempt to perform bitwise operation on a table value (upvalue 't')
+error_names.lua:5: attempt to compare number with table
+error_names.lua:5: attempt to compare two table values
+error_names.lua:5: attempt to compare string with number
+error_names.lua:5: attempt to compare two nil values
+error_names.lua:5: attempt to compare two boolean values
+error_names.lua:5: attempt to compare two function values
+error_names.lua:6: attempt to index a nil value (field 'b')
+error_names.lua:6: attempt to concatenate a nil value
+error_names.lua:6: attempt to index a nil value (local 'p')
+error_names.lua:6: attempt to index a nil value (local 'a')
+error_names.lua:6: attempt to index a nil value (field 'x')
+error_names.lua:6: attempt to index a nil value (global 'zz')
+error_names.lua:6: attempt to index a nil value (global 'zz')
+error_names.lua:6: table index is nil
+error_names.lua:6: bad argument #1 to 'rep' (string expected, got no value)
+error_names.lua:6: bad argument #1 to 'rep' (number expected, got table)
+error_names.lua:6: bad argument #1 to 'rep' (string expected, got no value)
+error_names.lua:6: attempt to divide by zero
+error_names.lua:6: attempt to perform 'n%0'
+-- index_chain_loop.lua --
+-- __index and __newindex chain-too-long error messages must match across all access paths
+local t = setmetatable({}, {}) getmetatable(t).__index = t getmetatable(t).__newindex = t
+local k = {}
+local function try(f, ...) print((select(2, pcall(f, ...)):gsub("^.-:%d+: ", ""))) end
+for _ = 1, 3 do
+  try(function() return t.x end) try(function() return t[k] end) try(function() return t[1] end)
+  try(function() t.x = 1 end) try(function() t[k] = 1 end) try(function() t[1] = 1 end)
+  try(function() return t:m() end) try(function() return #t.x end)
+  try(table.concat, t, "", 1, 2) try(table.insert, t, 1)
+  try(string.gsub, "a", "a", t)
+end
+-- index_chain_loop.out --
+'__index' chain too long; possible loop
+'__index' chain too long; possible loop
+'__index' chain too long; possible loop
+'__newindex' chain too long; possible loop
+'__newindex' chain too long; possible loop
+'__newindex' chain too long; possible loop
+'__index' chain too long; possible loop
+'__index' chain too long; possible loop
+'__index' chain too long; possible loop
+'__newindex' chain too long; possible loop
+'__index' chain too long; possible loop
+'__index' chain too long; possible loop
+'__index' chain too long; possible loop
+'__index' chain too long; possible loop
+'__newindex' chain too long; possible loop
+'__newindex' chain too long; possible loop
+'__newindex' chain too long; possible loop
+'__index' chain too long; possible loop
+'__index' chain too long; possible loop
+'__index' chain too long; possible loop
+'__newindex' chain too long; possible loop
+'__index' chain too long; possible loop
+'__index' chain too long; possible loop
+'__index' chain too long; possible loop
+'__index' chain too long; possible loop
+'__newindex' chain too long; possible loop
+'__newindex' chain too long; possible loop
+'__newindex' chain too long; possible loop
+'__index' chain too long; possible loop
+'__index' chain too long; possible loop
+'__index' chain too long; possible loop
+'__newindex' chain too long; possible loop
+'__index' chain too long; possible loop
+-- string_pattern_errors.lua --
+for _,p in ipairs{"%","[a","(a","a)","%b","%bx","%f","%1","(()","[%","[a-","%g("} do print(p,pcall(string.find,"aaa",p)) end
+print(pcall(string.gsub,"abc","a","%2")) print(pcall(string.gsub,"abc","a","%x")) print(pcall(string.gsub,"abc","a","%"))
+print(pcall(string.gsub,"abc","a",true)) print(pcall(string.gsub,"abc","a",function() return {} end)) print(pcall(string.gsub,"abc","a"))
+print(pcall(string.find,("a"):rep(300000),(".-"):rep(300000).."b"))
+-- string_pattern_errors.out --
+%	false	malformed pattern (ends with '%')
+[a	false	malformed pattern (missing ']')
+(a	false	unfinished capture
+a)	true	nil
+%b	false	malformed pattern (missing arguments to '%b')
+%bx	false	malformed pattern (missing arguments to '%b')
+%f	false	missing '[' after '%f' in pattern
+%1	false	invalid capture index %1
+(()	false	unfinished capture
+[%	false	malformed pattern (missing ']')
+[a-	false	malformed pattern (missing ']')
+%g(	false	unfinished capture
+false	invalid capture index %2
+false	invalid use of '%' in replacement string
+false	invalid use of '%' in replacement string
+false	bad argument #3 to 'string.gsub' (string/function/table expected, got boolean)
+false	invalid replacement value (a table)
+false	bad argument #3 to 'string.gsub' (string/function/table expected, got no value)
+false	pattern too complex
+-- syntax_errors.lua --
+for _,s in ipairs{"x","x=1 2","for i do end","for i=1 do end","if x then","if x","while true","repeat","function f(","function f(a,) end","local function 1() end","x=}","x={1,2","x='abc","x='abc\n'","x=[[abc","--[[ abc","x='\\q'","x='\\300'","x='\\xZZ'","x='\\u{110000000}'","x='\\u{zz}'","x='\\u123'","x=0x","x=1e","x=3x","x=1..2","x=~","a.b:c=1","f()=1","(a)=1;(a+b)=1","local x,=1","return 1 2","return return","x=@","x=$","goto","goto 1","::a","local a.b=1","for a,b=1,2 do end","x=function end","end","a,b","a,b+1=2","x=a.1","x=a..","local x<","x=...;function f() y=... end","f{","f'","x=\"a\\","not x","x=[=[ ]]","x=[=","x == 1","elseif","x=1\n\n\ny==2","if x then\n\nfoo(","break","until x","x=((1)","&","x=a:b","local function f() end end"} do print(select(2,load(s,"=s"))) end
+-- syntax_errors.out --
+s:1: syntax error near <eof>
+s:1: unexpected symbol near '2'
+s:1: '=' or 'in' expected near 'do'
+s:1: ',' expected near 'do'
+s:1: 'end' expected near <eof>
+s:1: 'then' expected near <eof>
+s:1: 'do' expected near <eof>
+s:1: 'until' expected near <eof>
+s:1: <name> or '...' expected near <eof>
+s:1: <name> or '...' expected near ')'
+s:1: <name> expected near '1'
+s:1: unexpected symbol near '}'
+s:1: '}' expected near <eof>
+s:1: unfinished string near <eof>
+s:1: unfinished string near ''abc'
+s:1: unfinished long string (starting at line 1) near <eof>
+s:1: unfinished long comment (starting at line 1) near <eof>
+s:1: invalid escape sequence near ''\q'
+s:1: decimal escape too large near ''\300''
+s:1: hexadecimal digit expected near ''\xZ'
+s:1: UTF-8 value too large near ''\u{110000000'
+s:1: hexadecimal digit expected near ''\u{z'
+s:1: missing '{' near ''\u1'
+s:1: malformed number near '0x'
+s:1: malformed number near '1e'
+s:1: malformed number near '3x'
+s:1: malformed number near '1..2'
+s:1: unexpected symbol near <eof>
+s:1: function arguments expected near '='
+s:1: syntax error near '='
+s:1: syntax error near '='
+s:1: <name> expected near '='
+s:1: <eof> expected near '2'
+s:1: unexpected symbol near 'return'
+s:1: unexpected symbol near '@'
+s:1: unexpected symbol near '$'
+s:1: <name> expected near <eof>
+s:1: <name> expected near '1'
+s:1: '::' expected near <eof>
+s:1: unexpected symbol near '.'
+s:1: 'in' expected near '='
+s:1: '(' expected near 'end'
+s:1: <eof> expected near 'end'
+s:1: '=' expected near <eof>
+s:1: '=' expected near '+'
+s:1: unexpected symbol near '.1'
+s:1: unexpected symbol near <eof>
+s:1: <name> expected near <eof>
+s:1: cannot use '...' outside a vararg function near '...'
+s:1: unexpected symbol near <eof>
+s:1: unfinished string near <eof>
+s:1: unfinished string near <eof>
+s:1: unexpected symbol near 'not'
+s:1: unfinished long string (starting at line 1) near <eof>
+s:1: invalid long string delimiter near '[='
+s:1: syntax error near '=='
+s:1: <eof> expected near 'elseif'
+s:4: syntax error near '=='
+s:3: unexpected symbol near <eof>
+s:1: break outside loop near 'break'
+s:1: <eof> expected near 'until'
+s:1: ')' expected near <eof>
+s:1: unexpected symbol near '&'
+s:1: function arguments expected near <eof>
+s:1: <eof> expected near 'end'
+-- uncaught_error.lua --
+local function inner(t) return t.a.b + 1 end
+local function outer() local r = inner({}) return r end
+function globalf() outer() end
+print("before")
+globalf()
+-- uncaught_error.out --
+before
+-- uncaught_error.err --
+lua: uncaught_error.lua:1: attempt to index a nil value (field 'a')
+stack traceback:
+	uncaught_error.lua:1: in upvalue 'inner'
+	uncaught_error.lua:2: in upvalue 'outer'
+	uncaught_error.lua:3: in global 'globalf'
+	uncaught_error.lua:5: in main chunk
+	[C]: in ?
+-- uncaught_error.code --
+1
+-- uncaught_nonstring.lua --
+error({})
+-- uncaught_nonstring.err --
+lua: (error object is a table value)
+stack traceback:
+	[C]: in global 'error'
+	uncaught_nonstring.lua:1: in main chunk
+	[C]: in ?
+-- uncaught_nonstring.code --
+1
+-- uncaught_syntax.lua --
+print("never")
+x = = 2
+-- uncaught_syntax.err --
+lua: uncaught_syntax.lua:2: unexpected symbol near '='
+-- uncaught_syntax.code --
+1
+-- uncaught_table.lua --
+error(setmetatable({},{__tostring=function() return "custom!" end}))
+-- uncaught_table.err --
+lua: custom!
+-- uncaught_table.code --
+1

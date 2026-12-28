@@ -1,0 +1,528 @@
+-- regress_array_blowup.lua --
+-- Sparse integer keys must not blow up memory exponentially (exact size is implementation-defined, so check only an upper bound)
+collectgarbage() collectgarbage("stop")
+local base=collectgarbage("count")
+local t={} for i=0,24 do t[1<<i]=true end
+print("25 keys", collectgarbage("count")-base < 1024)
+-- regress_array_blowup.out --
+25 keys	true
+-- regress_array_blowup2.lua --
+collectgarbage() collectgarbage("stop")
+local base=collectgarbage("count")
+local t={} t[1]=true
+local x=4
+for i=1,20 do t[x]=true t[x+1]=true x=x*2 end
+print("41 keys", collectgarbage("count")-base < 1024)
+local n=0 for _ in pairs(t) do n=n+1 end print(n)
+-- regress_array_blowup2.out --
+41 keys	true
+41
+-- regress_close_nested_xpcall.lua --
+local function T(n,f) return setmetatable({},{__close=function(_,e) print("close",n,e) if f then f(e) end end}) end
+local function H(n) return function(m) print("H"..n,m, coroutine.running()~=nil and select(2,coroutine.running()), coroutine.isyieldable()) return "h"..n.."("..tostring(m)..")" end end
+local function go(f) local co=coroutine.create(f) print("resume",coroutine.resume(co)) print("close",coroutine.close(co)) print(coroutine.status(co)) print("again",coroutine.close(co)) end
+local Y=coroutine.yield
+do
+go(function() xpcall(function() local a<close> =T("a",function() error("ce",0) end) Y(1) end,H(1)) end)
+end
+do
+go(function() xpcall(function() local a<close> =T("a",function() error("A",0) end) xpcall(function() local b<close> =T("b",function() error("B",0) end) Y(1) end,H(2)) end,H(1)) end)
+end
+do
+go(function() xpcall(function() local a<close> =T("a",function() error("A",0) end) pcall(function() local b<close> =T("b",function() error("B",0) end) Y(1) end) end,H(1)) end)
+end
+do
+go(function() pcall(function() local a<close> =T("a",function() error("A",0) end) xpcall(function() local b<close> =T("b",function() error("B",0) end) Y(1) end,H(1)) end) end)
+end
+do
+-- tbc outside xpcall
+go(function() local z<close> =T("z",function() error("Z",0) end) xpcall(function() local b<close> =T("b",function() error("B",0) end) Y(1) end,H(1)) end)
+end
+do
+go(function() local z<close> =T("z",function() error("Z",0) end) xpcall(function() Y(1) end,H(1)) end)
+end
+do
+-- finished xpcall
+go(function() xpcall(error,H(1),"q") local z<close> =T("z",function() error("Z",0) end) Y(1) end)
+end
+do
+-- failing handler
+go(function() xpcall(function() local a<close> =T("a",function() error("ce",0) end) Y(1) end,function(m) error("hh",0) end) end)
+end
+do
+-- inner pcall/xpcall in __close
+go(function() xpcall(function() local a<close> =T("a",function() print(pcall(error,"p")) print(xpcall(error,H("in"),"q")) error("A",0) end) Y(1) end,H(1)) end)
+end
+do
+-- runtime error, traceback
+go(function() xpcall(function() local a<close> =T("a",function() local x x.y=1 end) Y(1) end,debug.traceback) end)
+end
+do
+-- non-callable close
+go(function() xpcall(function() local mt={__close=function() end} local a<close> =setmetatable({},mt) mt.__close=nil Y(1) end,H(1)) end)
+go(function() local mt={__close=function() end} local a<close> =setmetatable({},mt) mt.__close=3 Y(1) end)
+end
+do
+-- nil and table error values, handler returning nil
+go(function() xpcall(function() local z<close> =T("z") local a<close> =T("a",function() error(nil) end) Y(1) end,function(m) print("h",m) return nil end) end)
+go(function() xpcall(function() local z<close> =T("z") local a<close> =T("a",function() error(setmetatable({},{__tostring=function() return "obj" end})) end) Y(1) end,function(m) print("h",type(m)) return 5 end) end)
+end
+-- regress_close_nested_xpcall.out --
+resume	true	1
+close	a	nil
+close	false	ce
+dead
+again	true
+resume	true	1
+close	b	nil
+close	a	B
+close	false	A
+dead
+again	true
+resume	true	1
+close	b	nil
+close	a	B
+close	false	A
+dead
+again	true
+resume	true	1
+close	b	nil
+close	a	B
+close	false	A
+dead
+again	true
+resume	true	1
+close	b	nil
+close	z	B
+close	false	Z
+dead
+again	true
+resume	true	1
+close	z	nil
+close	false	Z
+dead
+again	true
+H1	q	false	false
+resume	true	1
+close	z	nil
+close	false	Z
+dead
+again	true
+resume	true	1
+close	a	nil
+close	false	ce
+dead
+again	true
+resume	true	1
+close	a	nil
+false	p
+Hin	q	false	false
+false	hin(q)
+close	false	A
+dead
+again	true
+resume	true	1
+close	a	nil
+close	false	regress_close_nested_xpcall.lua:38: attempt to index a nil value (local 'x')
+dead
+again	true
+resume	true	1
+close	false	attempt to call a nil value
+dead
+again	true
+resume	true	1
+close	false	attempt to call a number value
+dead
+again	true
+resume	true	1
+close	a	nil
+close	z	<no error object>
+close	false	<no error object>
+dead
+again	true
+resume	true	1
+close	a	nil
+close	z	obj
+close	false	obj
+dead
+again	true
+-- regress_close_nometa.lua --
+local x
+local co=coroutine.create(function()
+  local a<close> =setmetatable({},{__close=function() print"a closed" end})
+  local b<close> =setmetatable({},{__close=function() end}); x=b
+  coroutine.yield(5) end)
+coroutine.resume(co)
+setmetatable(x,nil)
+print("before")
+print(pcall(coroutine.close,co))
+print("after", coroutine.status(co))
+print(pcall(error,"still ok?"))
+-- regress_close_nometa.out --
+before
+a closed
+true	false	attempt to call a nil value
+after	dead
+false	still ok?
+-- regress_close_wrap_nested.lua --
+local function T(n,f) return setmetatable({},{__close=function(_,e) print("close",n,e) if f then f(e) end end}) end
+local function H(n) return function(m) print("H"..n,m, coroutine.running()~=nil and select(2,coroutine.running()), coroutine.isyieldable()) return "h"..n.."("..tostring(m)..")" end end
+local function go(f) local co=coroutine.create(f) print("resume",coroutine.resume(co)) print("close",coroutine.close(co)) print(coroutine.status(co)) print("again",coroutine.close(co)) end
+local Y=coroutine.yield
+do
+-- wrap error cleanup
+local f=coroutine.wrap(function() local z<close> =T("z",function(e) error("Z",0) end) xpcall(function() Y(1) end,H(1)) error("body",0) end)
+print(pcall(f)) print(pcall(f)) print(pcall(f))
+end
+do
+-- wrap: xpcall error in close during wrap
+local f=coroutine.wrap(function() local z<close> =T("z",function(e) error("Z",0) end) local y<close> =T("y",function() error("Y",0) end) print("xp",xpcall(function() local a<close> =T("a",function() error("A",0) end) Y(1) error("in",0) end,H(1))) error("body",0) end)
+print(pcall(f)) print(pcall(f)) print(pcall(f))
+end
+do
+-- close called inside main xpcall
+print(xpcall(function() go(function() local a<close> =T("a",function() error("A",0) end) Y(1) end) error("m",0) end,H("main")))
+end
+do
+-- resumed dead: error in body
+local co=coroutine.create(function() local z<close> =T("z",function(e) error("Z",0) end) xpcall(function() Y(1) end,H(1)) xpcall(function() Y(2) end,H(2)) error("body",0) end)
+print(coroutine.resume(co)) print(coroutine.resume(co)) print(coroutine.resume(co)) print(coroutine.close(co)) print(coroutine.close(co))
+end
+do
+-- yield within close
+go(function() xpcall(function() local a<close> =T("a",function() Y(9) end) Y(1) end,H(1)) end)
+go(function() xpcall(function() local a<close> =T("a",function() print(xpcall(Y,H(2),9)) end) Y(1) end,H(1)) end)
+end
+do
+-- handler yields; triple
+go(function() xpcall(function() local a<close> =T("a",function() error("A",0) end) Y(1) end,function(m) print("h",m) Y(3) end) end)
+go(function() xpcall(function() xpcall(function() local a<close> =T("a",function() error("A",0) end) xpcall(function() xpcall(function() local b<close> =T("b",function() error("B",0) end) Y(1) end,H(4)) end,H(3)) end,H(2)) end,H(1)) end)
+end
+do
+-- in yield inside __close when normal exit of xpcall
+go(function() xpcall(function() local z<close> =T("z",function() error("Z",0) end) local a<close> =T("a",function() Y("in close") error("A",0) end) end,H(1)) end)
+go(function() xpcall(function() local z<close> =T("z",function() error("Z",0) end) local a<close> =T("a",function() Y("in close") error("A",0) end) error("b",0) end,H(1)) end)
+end
+do
+-- sethook + close; load error in close
+go(function() xpcall(function() local a<close> =T("a",function() print(load(function() error("L",0) end)) end) Y(1) end,H(1)) end)
+end
+do
+-- resume of failed co then close w/ xpcall outer stack
+local co=coroutine.create(function() local z<close> =T("z",function(e) error("Z",0) end) pcall(function() Y(1) end) xpcall(function() Y(2) end,H(2)) local t=setmetatable({},{__index=function() error("ix",0) end}) return t.x end)
+print(coroutine.resume(co)) print(coroutine.resume(co)) print(coroutine.resume(co)) print(coroutine.close(co))
+-- pcall finished inside xpcall, then yield
+go(function() xpcall(function() pcall(error) local a<close> =T("a",function() error("A",0) end) Y(1) end,H(1)) end)
+end
+do
+-- close from another coroutine, nested
+print(coroutine.wrap(function() return xpcall(function() go(function() xpcall(function() local a<close> =T("a",function() error("A",0) end) local b<close> =T("b",function() error("B",0) end) Y(1) end,H("i")) end) end,H("o")) end)())
+end
+-- regress_close_wrap_nested.out --
+true	1
+close	z	body
+false	Z
+false	cannot resume dead coroutine
+true	1
+H1	in	false	false
+close	a	h1(in)
+H1	A	false	false
+xp	false	h1(A)
+close	y	body
+close	z	Y
+false	Z
+false	cannot resume dead coroutine
+resume	true	1
+close	a	nil
+close	false	A
+dead
+again	true
+Hmain	m	true	false
+false	hmain(m)
+true	1
+true	2
+false	body
+close	z	body
+false	Z
+true
+resume	true	1
+close	a	nil
+close	false	attempt to yield across a C-call boundary
+dead
+again	true
+resume	true	1
+close	a	nil
+H2	attempt to yield across a C-call boundary	false	false
+false	h2(attempt to yield across a C-call boundary)
+close	true
+dead
+again	true
+resume	true	1
+close	a	nil
+close	false	A
+dead
+again	true
+resume	true	1
+close	b	nil
+close	a	B
+close	false	A
+dead
+again	true
+close	a	nil
+resume	true	in close
+close	z	nil
+close	false	Z
+dead
+again	true
+H1	b	false	false
+close	a	h1(b)
+resume	true	in close
+close	z	nil
+close	false	Z
+dead
+again	true
+resume	true	1
+close	a	nil
+nil	L
+close	true
+dead
+again	true
+true	1
+true	2
+false	ix
+close	z	ix
+false	Z
+resume	true	1
+close	a	nil
+close	false	A
+dead
+again	true
+resume	true	1
+close	b	nil
+close	a	B
+close	false	A
+dead
+again	true
+true
+-- regress_close_xpcall_handler.lua --
+-- PUC-Rio Lua 5.5 does not call the xpcall message handler when closing a coroutine yielded inside xpcall
+local co=coroutine.create(function() xpcall(function() local a<close> =setmetatable({},{__close=function() error("ce",0) end}) coroutine.yield(1) end,function(m) print("handler",m) return m end) end)
+coroutine.resume(co) print(coroutine.close(co))
+-- regress_close_xpcall_handler.out --
+false	ce
+-- regress_empty_error.lua --
+local function show(v,d) d=d or 0
+  if t=="number" then return ns(v) elseif t=="string" then return ("%q"):format(v)
+  elseif t=="nil" or t=="boolean" then return tostring(v) end
+  return t end
+local function P(...) local o={} for i=1,select('#',...) do o[i]=show((select(i,...))) end print(table.concat(o," ")) end
+local v4 = ("%d+")
+P(pcall(function()
+  local co42 = coroutine.create(function(a43)
+    for m46 in (((v2 == v3) and (v2 .. " " .. ("hello world")) or (v4 .. ([[long
+str]])))):gmatch("%a+") do
+    end
+  end)
+end))
+P(pcall(function()
+  for m113 in (((v4 .. 5)):lower()):gmatch("()") do
+    do
+    P(pcall(function()
+      return ((256 ~= ([[long
+str]])) and v5[math.maxinteger%#v5+1] or v1), ((n116 % v1) .. " " .. (v4):lower())
+    end))
+    end
+  end
+end))
+error((v4):rep(-1), 0)
+-- regress_empty_error.out --
+
+
+
+
+
+
+
+-- regress_empty_error.err --
+lua: 
+stack traceback:
+	[C]: in global 'error'
+	regress_empty_error.lua:24: in main chunk
+	[C]: in ?
+-- regress_empty_error.code --
+1
+-- regress_error_name_integer_index.lua --
+-- Error field name for integer indexing: reference Lua reports (field 'integer index')
+print(pcall(function() local t={} return t[1]+1 end)) print(pcall(function() local t={} t[2].x=1 end)) print(pcall(function() local t={} t[3]() end))
+-- regress_error_name_integer_index.out --
+false	regress_error_name_integer_index.lua:2: attempt to perform arithmetic on a nil value (field 'integer index')
+false	regress_error_name_integer_index.lua:2: attempt to index a nil value (field 'integer index')
+false	regress_error_name_integer_index.lua:2: attempt to call a nil value (field 'integer index')
+-- regress_for_nan.lua --
+-- Numeric for with NaN init or limit: reference Lua skips using lim<init, so it executes (reverse integer loop continues) rather than 0 times
+local nan=0/0
+local function n(a,b,c) local k=0 for _=a,b,c do k=k+1 if k==5 then break end end return k end
+print(n(nan,1,1), n(1.0,nan,1.0), n(nan,1,-1), n(1.0,2.0,nan), n(1,nan,-1), n(1,nan,1))
+-- regress_for_nan.out --
+1	1	1	0	5	0
+-- regress_for_string_limit.lua --
+local n=0 for i=9007199254740992,"9007199254740993" do n=n+1 end print(n)
+-- regress_for_string_limit.out --
+2
+-- regress_handler_error_traceback.lua --
+-- A message handler invoked for an error inside a handler can still see the previous handler's frame
+print(coroutine.wrap(function() return xpcall(error,function(m) if m=="a" then error("b",0) end return debug.traceback(m) end,"a") end)())
+-- regress_handler_error_traceback.out --
+false	b
+stack traceback:
+	regress_handler_error_traceback.lua:2: in function <regress_handler_error_traceback.lua:2>
+	[C]: in global 'error'
+	regress_handler_error_traceback.lua:2: in function <regress_handler_error_traceback.lua:2>
+	[C]: in function 'error'
+	[C]: in global 'xpcall'
+	regress_handler_error_traceback.lua:2: in function <regress_handler_error_traceback.lua:2>
+-- regress_handler_leaves_tbc.lua --
+local n=0 print(xpcall(error,function(m) n=n+1 if n<5 then local a<close> =setmetatable({},{__close=function(_,e) print("c",e) end}) error(n) end return "fin" end,"a"))
+n=0 print(xpcall(error,function(m) n=n+1 if n<9 then local k=n local a<close> =setmetatable({},{__close=function(_,e) print("c",k,e) error("x"..k,0) end}) error(n) end return "fin"..tostring(m) end,"a"))
+print(coroutine.wrap(function() n=0 return xpcall(error,function(m) n=n+1 if n<4 then local k=n local a<close> =setmetatable({},{__close=function(_,e) coroutine.yield(k) print("c",k,e) end}) error(n) end return "fin"..tostring(m) end,"a") end)())
+-- regress_handler_leaves_tbc.out --
+c	fin
+c	fin
+c	fin
+c	fin
+false	fin
+c	8	fin8
+c	7	finx8
+c	6	finx7
+c	5	finx6
+c	4	finx5
+c	3	finx4
+c	2	finx3
+c	1	finx2
+false	finx1
+3
+-- regress_held_value.lua --
+-- Live values remain in weak tables and are not finalized; once released, both occur
+local W=setmetatable({},{__mode='k'})
+local log={}
+held=setmetatable({n=1},{__gc=function() log[#log+1]="gc" end})
+W[held]="item"
+local function s() local a,b,c,d,e,f=nil end
+s() collectgarbage() collectgarbage()
+print(#log, W[held], held.n)
+held=nil
+s() collectgarbage() collectgarbage()
+print(#log, log[1], next(W))
+-- regress_held_value.out --
+0	item	1
+1	gc	nil
+-- regress_iterator_name.lua --
+-- Custom functions named next or ipairs must not be confused with built-in iterators by name
+local function run(f) local o={} for k,v in f,{7,8},0 do o[#o+1]=k.."="..tostring(v) end print(table.concat(o," ")) end
+local function make() local n=0 return function() n=n+1 if n<=3 then return n*100,"mine" end end end
+local real=next
+next=make() run(next)
+ipairs_iter=make() run(ipairs_iter)
+local o={} for k,v in pairs{7,8} do o[#o+1]=k.."="..v end print(table.concat(o," "))
+next=real
+run(coroutine.wrap(function() for i=1,3 do coroutine.yield(i*100,"co") end end))
+-- regress_iterator_name.out --
+100=mine 200=mine 300=mine
+100=mine 200=mine 300=mine
+1=7 2=8
+100=co 200=co 300=co
+-- regress_next_assign.lua --
+-- Assigning to existing fields during traversal is permitted by next; each key must be visited once
+local t={} t.k0=1
+for i=5,1,-1 do t[i]=1 end
+local seen,out={}, {}
+for k in pairs(t) do
+  seen[k]=(seen[k] or 0)+1
+  t[k]=2
+  out[#out+1]=tostring(k)
+end
+table.sort(out) print(table.concat(out," "))
+for k,c in pairs(seen) do assert(c==1, tostring(k).." came "..c.." times") end
+-- regress_next_assign.out --
+1 2 3 4 5 k0
+-- regress_pow_last_digit.lua --
+-- Last digit of a^b must match reference Lua (C pow)
+for _,p in ipairs{{1e15,3},{0.5,3},{4294967296,-7},{10,45},{7,-3.5},{-2.5,7}} do print(("%.17g ^ %.17g = %.17g"):format(p[1],p[2],p[1]^p[2])) end
+-- regress_pow_last_digit.out --
+1000000000000000 ^ 3 = 9.9999999999999993e+44
+0.5 ^ 3 = 0.125
+4294967296 ^ -7 = 3.7092061506874214e-68
+10 ^ 45 = 9.9999999999999993e+44
+7 ^ -3.5 = 0.001101937239093957
+-2.5 ^ 7 = -610.3515625
+-- regress_rehash_churn.lua --
+-- Repeatedly insert and delete negative keys on a large array table; check contents only (no timing)
+local n=100000
+local t={} for i=1,n do t[i]=i end
+for i=1,2000 do t[-i]=1 t[-i]=nil end
+local c,s=0,0 for _,v in pairs(t) do c=c+1 s=s+v end
+print(c,s,#t,t[-1])
+-- regress_rehash_churn.out --
+100000	5000050000	100000	nil
+-- regress_removed_key_weak.lua --
+-- Deleting a key by setting its value to nil must not keep the key alive in hash nodes; weak table entry should be collected (reference Lua: 0)
+local W=setmetatable({},{__mode='v'})
+local t={}
+local function build() local o={} t[o]=true W[1]=o t[o]=nil end
+build()
+local function scrub() local a,b,c,d,e,f,g,h=nil end scrub()
+collectgarbage() collectgarbage()
+local n=0 for _ in pairs(W) do n=n+1 end
+print("remaining", n, "t entry", next(t))
+-- regress_removed_key_weak.out --
+remaining	0	t entry	nil
+-- regress_return_before_close.lua --
+-- Return values are evaluated before running __close (reference Lua: 5, not 99)
+local function f()
+  local v=5
+  local t<close> =setmetatable({},{__close=function() v=99 end})
+  return v
+end
+print(f())
+-- regress_return_before_close.out --
+5
+-- regress_sub_int_zero.lua --
+-- Subtracting integer constant 0 from a float: reference Lua compiles it as x + (-K), so -0.0 - 0 is 0.0; float 0.0 or variable 0 stays -0.0.
+local z, zero = -0.0, 0
+print(z - 0, z - (3 - 3), z - 0 % 1, z - 0.0, z - zero, z + 0, 0 - z, 0.0 - z)
+print(-1.5 - 0, z - 1, z - (-1), 5 - 0, 1/(z - 0))
+local r = {}
+for i = 1, 6 do z = -0.0; z = z - 0; r[i] = 1/z end
+print(table.concat(r, " "))
+local a, b, c = -0.0, -0.0, -0.0
+for i = 1, 50 do a = a * 1 - 0; b = b * 1 - 0.0; c = c * 1 - zero; if i % 2 == 0 then a = -a end end
+print(a, b, c)
+-- regress_sub_int_zero.out --
+0.0	0.0	0.0	-0.0	-0.0	0.0	0.0	0.0
+-1.5	-1.0	1.0	5	inf
+inf inf inf inf inf inf
+-0.0	-0.0	-0.0
+-- regress_wrap_nometa.lua --
+-- Unwinding <close> on error in coroutine.wrap when __close was removed must raise an error instead of silently exiting with code 0
+local z
+local w=coroutine.wrap(function()
+  local a<close> =setmetatable({},{__close=function() end}); z=a
+  coroutine.yield(1); error("E",0) end)
+w() setmetatable(z,nil)
+print(pcall(w))
+print("reached")
+-- regress_wrap_nometa.out --
+false	attempt to call a nil value
+reached
+-- regress_xpcall_failing_handler.lua --
+-- Infinitely failing xpcall handler must return "error in error handling"
+print(xpcall(function() error("x",0) end,function(m) error(m,0) end))
+-- regress_xpcall_failing_handler.out --
+false	error in error handling
+-- regress_yield_error_position.lua --
+-- Reference Lua omits file:line prefix: "attempt to yield ..."
+print(coroutine.wrap(function() return pcall(table.sort,{3,2,1},function(a,b) coroutine.yield() end) end)())
+print(pcall(coroutine.yield))
+-- regress_yield_error_position.out --
+false	attempt to yield across a C-call boundary
+false	attempt to yield from outside a coroutine

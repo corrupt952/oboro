@@ -1,0 +1,224 @@
+-- coroutine_basic.lua --
+local co=coroutine.create(function(a,b) print("start",a,b) local c=coroutine.yield(a+b) print("got",c) local d,e=coroutine.yield(c*2) print(d,e) return "end",99 end)
+print(coroutine.status(co),coroutine.resume(co,1,2)) print(coroutine.resume(co,10)) print(coroutine.status(co)) print(coroutine.resume(co,"x","y")) print(coroutine.status(co),coroutine.resume(co))
+print(coroutine.resume(coroutine.create(function() error("bad") end))) print(type(select(2,coroutine.resume(coroutine.create(function() error({}) end))))) 
+-- coroutine_basic.out --
+start	1	2
+suspended	true	3
+got	10
+true	20
+suspended
+x	y
+true	end	99
+dead	false	cannot resume dead coroutine
+false	coroutine_basic.lua:3: bad
+table
+-- coroutine_misc.lua --
+local function gen(n) return coroutine.wrap(function() for i=1,n do coroutine.yield(i) end end) end local s=0 for i in gen(100) do s=s+i end print(s)
+local a=coroutine.wrap(function() local b=coroutine.wrap(function() coroutine.yield(1) coroutine.yield(2) end) coroutine.yield(b()) coroutine.yield(b()) return "z" end) print(a(),a(),a()) local n=0 for i=1,2000 do local c=coroutine.wrap(function(...) n=n+select('#',coroutine.yield(...)) end) c(1,2) c(1,2,3) end print(n)
+print(coroutine.close(coroutine.create(print))) local c=coroutine.create(function() local x<close> =setmetatable({},{__close=function() error("cl",0) end}) coroutine.yield() end) coroutine.resume(c) print(coroutine.close(c)) print(coroutine.close(c)) local d=coroutine.create(function() error"x" end) coroutine.resume(d) print(coroutine.close(d))
+local function perm(a,n) if n==0 then coroutine.yield(table.concat(a)) else for i=1,n do a[n],a[i]=a[i],a[n] perm(a,n-1) a[n],a[i]=a[i],a[n] end end end for p in coroutine.wrap(function() perm({"a","b","c"},3) end) do io.write(p," ") end print()
+print(select('#',coroutine.resume(coroutine.create(function() return table.unpack({},1,200) end)))) local t=coroutine.wrap(function(...) return pcall(coroutine.yield,...) end) t(1) print(t("a",nil))
+-- coroutine_misc.out --
+5050
+1	2	z
+6000
+true
+false	cl
+true
+false	coroutine_misc.lua:3: x
+bca cba cab acb bac abc 
+201
+true	a	nil
+-- coroutine_transfer.lua --
+-- Vary resume/yield argument counts from 0 to 300 with varying expected result counts.
+-- Exercise both the normal execution loop and nested execution paths (inside sort, __index, gsub).
+local create, resume, yield, wrap, status, close = coroutine.create, coroutine.resume, coroutine.yield, coroutine.wrap, coroutine.status, coroutine.close
+local function seq(n, a) local t = {} for i = 1, n do t[i] = (a or 0) + i end return table.unpack(t, 1, n) end
+local h, lines = 7, 0
+local function add(...)
+  local s = select("#", ...) .. ":"
+  for i = 1, select("#", ...) do s = s .. tostring((select(i, ...))):gsub("0x%x+", "PTR") .. "," end
+  for i = 1, #s do h = (h * 31 + s:byte(i)) % 1000000007 end
+  lines = lines + 1
+end
+local function flush(name) print(name, lines, h) h, lines = 7, 0 end
+local counts = {0, 1, 2, 3, 7, 8, 9, 10, 30, 60, 130, 300}
+local function scenario()
+  for _, n in ipairs(counts) do
+    for _, m in ipairs(counts) do
+      local co = create(function(...)
+        add("in", ...)
+        add("y1", yield(seq(m, 1000)))
+        local a = yield(seq(m, 2000)) add("one", a)
+        local a, b, c = yield(seq(m, 3000)) add("three", a, b, c)
+        yield(seq(m, 4000))
+        local a, b, c, d, e, f, g, h, i, j = yield() add("ten", a, b, c, d, e, f, g, h, i, j)
+        add("tail", (yield(seq(m, 5000))))
+        return seq(m, 6000)
+      end)
+      add(resume(co, seq(n)))
+      add(resume(co, seq(n, 100)))
+      local ok, x = resume(co, seq(n, 200)) add(ok, x)
+      local ok = resume(co, seq(n, 300)) add(ok)
+      resume(co, seq(n, 400))
+      local ok, a, b, c, d, e, f, g, h, i, j = resume(co, seq(n, 500)) add(ok, a, b, c, d, e, f, g, h, i, j)
+      add(status(co), resume(co, seq(n, 600)))
+      add(status(co), resume(co))
+      add(close(co), status(co))
+      local f = wrap(function(...) local t = {...} while true do t = {yield(#t, table.unpack(t))} if #t > 200 then return yield end end end)
+      if n < 200 and m < 200 then add(f(seq(n))) add((f(seq(m)))) local a, b = f(seq(n)) add(a, b) f() add(pcall(f, seq(m))) add(f(seq(250)) == yield) add(pcall(f)) end
+    end
+  end
+end
+scenario() flush "plain"
+-- From nested execution contexts
+local done = false
+table.sort({1, 2}, function(a, b) if not done then done = true scenario() end return a < b end) flush "sort"
+local t = setmetatable({}, {__index = function() scenario() return 1 end, __add = function() scenario() return 1 end, __concat = function() scenario() return "c" end, __eq = function() scenario() return true end, __lt = function() scenario() return true end, __close = function() scenario() end, __call = function() scenario() return 1 end, __len = function() scenario() return 1 end, __newindex = function() scenario() end})
+local x = t.y flush "index" x = t + 1 flush "add" x = t .. "a" flush "concat" x = t == setmetatable({}, getmetatable(t)) flush "eq" x = t < t flush "lt" x = #t flush "len" t.z = 1 flush "newindex" x = t() flush "call"
+do local c <close> = t end flush "close"
+for _ in function(_, i) if not i then scenario() return 1 end end do end flush "for"
+string.gsub("a", "a", function() scenario() end) flush "gsub"
+wrap(scenario)() flush "in coroutine"
+wrap(function() wrap(function() pcall(scenario) end)() end)() flush "in coroutine 2"
+pcall(scenario) flush "pcall"
+xpcall(scenario, print) flush "xpcall"
+debug.sethook(function() end, "c") scenario() debug.sethook() flush "hook"
+-- Yield inside metamethods and verify results land in the right slots
+do
+  local mt = {}
+  for _, e in ipairs {"add", "sub", "mul", "div", "mod", "pow", "unm", "idiv", "band", "bor", "bxor", "shl", "shr", "bnot", "concat", "index", "call", "len"} do mt["__" .. e] = function(a, b) return (yield(e)) end end
+  for _, e in ipairs {"eq", "lt", "le"} do mt["__" .. e] = function(a, b) return (yield(e)) end end
+  mt.__newindex = function(t, k, v) yield("newindex", k, v) end
+  mt.__close = function(o, e) yield("close", e) end
+  local A, B = setmetatable({}, mt), setmetatable({}, mt)
+  local function body()
+    local a, b, c = 1, 2, 3
+    local r = {A + 1, 1 - A, A * B, A / 2, A % 3, A ^ 2, -A, A // 1, A & 1, 1 | A, A ~ 1, A << 1, 1 >> A, ~A, A .. "x", "x" .. A, "a" .. "b" .. A .. "c" .. "d", A.x, A[1], A[a], A(1, 2), #A, A == B, A ~= B, A < B, A <= B, A > B, A >= B, not (A < B), 1 < A, A < 1, 1 >= A}
+    if A == B then a = a + 10 end if A < B then a = a + 100 end if not (A <= B) then b = b + 10 end if A > 5 then c = c + 10 end while A < 3 do c = c + 100 break end
+    A.y = 5 A[1] = 6 A[b] = 7
+    do local z <close> = A local w <close> = B a = a + 1000 end
+    for i = 1, 2 do local z <close> = A if i == 2 then break end end
+    local function f() local z <close> = A return a, b, c end
+    r[#r + 1], r[#r + 2] = f()
+    return a, b, c, table.unpack(r, 1, 34)
+  end
+  for _, how in ipairs {1, 2, 3} do
+    for v = 1, 6 do
+      local vals = ({{true}, {false}, {nil, 1}, {7}, {"s", 2, 3}, {}})[v]
+      local f = how == 1 and create(body) or how == 2 and create(function() return pcall(body) end) or create(function() local r = table.pack(wrap(body)()) return "w" end)
+      local ok, n = nil, 0
+      repeat local r = table.pack(resume(f, table.unpack(vals, 1, 2))) add(table.unpack(r, 1, r.n)) n = n + 1 until status(f) == "dead" or n > 200
+      add(n)
+    end
+    flush("meta " .. how)
+  end
+end
+-- Errors mid-execution and coroutine.close
+for _, d in ipairs {0, 1, 5, 40} do
+  local log = {}
+  local function f(n) local c <close> = setmetatable({}, {__close = function(_, e) log[#log + 1] = n .. tostring(e) if n == 3 then error("E3", 0) end end}) if n == 0 then yield(1) error("boom", 0) end local r = f(n - 1) return r end
+  local c = create(f) add(resume(c, d)) add(resume(c)) add(status(c), close(c)) add(table.unpack(log)) log = {}
+  c = create(f) resume(c, d) add(close(c)) add(status(c), close(c)) add(table.unpack(log)) log = {}
+  local w = wrap(f) w(d) add(pcall(w)) add(pcall(w)) add(table.unpack(log)) log = {}
+  c = create(function() add(pcall(f, d)) yield(2) return pcall(f, d) end) resume(c) add(resume(c)) add(resume(c)) add(resume(c)) add(resume(c)) add(status(c)) add(table.unpack(log))
+end
+flush "errors"
+local co co = create(function() add(resume(co)) add(status(co), coroutine.running() == co, coroutine.isyieldable()) add(pcall(close, co)) local inner = create(function() add(status(co)) add(resume(co)) add(pcall(close, co)) end) resume(inner) end) resume(co)
+add(coroutine.isyieldable(), select(2, coroutine.running())) add(pcall(yield, 1)) add(pcall(resume, 1)) add(pcall(create, 1)) add(pcall(wrap)) add(resume(create(print), "printed", 1)) add(resume(create(yield), 1, 2, 3)) add(pcall(wrap(error), "e")) add(pcall(wrap(error), {1} and nil)) flush "misc"
+-- coroutine_transfer.out --
+plain	2742	202181302
+sort	2742	202181302
+index	2742	202181302
+add	2742	202181302
+concat	2742	202181302
+eq	2742	202181302
+lt	2742	202181302
+len	2742	202181302
+newindex	2742	202181302
+call	2742	202181302
+close	2742	202181302
+for	2742	202181302
+gsub	2742	202181302
+in coroutine	2742	202181302
+in coroutine 2	2742	202181302
+pcall	2742	202181302
+xpcall	2742	202181302
+hook	2742	202181302
+meta 1	170	877253398
+meta 2	170	447045352
+meta 3	12	770942825
+errors	68	323674572
+printed	1
+misc	11	815458028
+-- coroutine_wrap_errors.lua --
+local w=coroutine.wrap(function() error("werr") end) print(pcall(w)) print(pcall(w)) local w2=coroutine.wrap(function() error("lvl0",0) end) print(pcall(w2)) local w3=coroutine.wrap(function() error({code=5}) end) local ok,e=pcall(w3) print(ok,e.code)
+print(pcall(coroutine.create,1)) print(pcall(coroutine.resume,1)) print(pcall(coroutine.status,nil)) print(pcall(coroutine.yield,1)) print(coroutine.isyieldable()) local r,m=coroutine.running() print(type(r),m)
+print(pcall(coroutine.close,coroutine.running())) local co co=coroutine.create(function() print(coroutine.status(co),coroutine.resume(co)) print(coroutine.isyieldable(),select(2,coroutine.running())) end) coroutine.resume(co)
+print(coroutine.resume(coroutine.running()))
+-- coroutine_wrap_errors.out --
+false	coroutine_wrap_errors.lua:1: werr
+false	cannot resume dead coroutine
+false	lvl0
+false	5
+false	bad argument #1 to 'coroutine.create' (function expected, got number)
+false	bad argument #1 to 'coroutine.resume' (thread expected, got number)
+false	bad argument #1 to 'coroutine.status' (thread expected, got nil)
+false	attempt to yield from outside a coroutine
+false
+thread	true
+false	cannot close main thread
+running	false	cannot resume non-suspended coroutine
+true	false
+false	cannot resume non-suspended coroutine
+-- coroutine_yield_across.lua --
+local function run(f) local co=coroutine.create(f) local a={coroutine.resume(co)} while coroutine.status(co)~="dead" do print("y",table.unpack(a,2)) a={coroutine.resume(co,"r"..tostring(a[2]))} end print("end",table.unpack(a)) end
+run(function() return pcall(function() local x=coroutine.yield(1) error(x,0) end) end) run(function() return xpcall(function() coroutine.yield(1) error("E",0) end,function(m) return "H"..m end) end)
+local Y=coroutine.yield local mt={__add=function() return Y"add" end,__index=function(_,k) return Y(k) end,__newindex=function(_,k,v) Y("set"..k) end,__eq=function() Y"eq" return true end,__lt=function() Y"lt" return true end,__le=function() Y"le" return false end,__concat=function(a,b) return Y"cat" end,__len=function() return Y"len" end,__call=function(_,a) return Y("call"..a) end,__unm=function() return Y"unm" end,__close=function() Y"close" end}
+run(function() local a,b=setmetatable({},mt),setmetatable({},mt) print(a+1) print(a.foo) a.x=1 print(a==b,a<b,a<=b,not(a<b)) if a<=b then print"T" else print"F" end print(a.."z") print("p".."q"..a) print(#a) print(a(5)) print(-a) do local c<close> =a end return "fin" end)
+run(function() for v in function(_,c) c=(c or 0)+1 Y("it"..c) if c<3 then return c end end do print(v) end end)
+run(function() local t={3,1,2} print(pcall(table.sort,t,function(a,b) Y"s" return a<b end)) end) run(function() print(pcall(string.gsub,"a","a",function() Y() end)) end)
+run(function() print(pcall(pcall,function() Y"pp" error"in" end)) end)
+-- coroutine_yield_across.out --
+y	1
+end	true	false	r1
+y	1
+end	true	false	HE
+y	add
+radd
+y	foo
+rfoo
+y	setx
+y	eq
+y	lt
+y	le
+y	lt
+true	true	false	false
+y	le
+F
+y	cat
+rcat
+y	cat
+prcat
+y	len
+rlen
+y	call5
+rcall5
+y	unm
+runm
+y	close
+end	true	fin
+y	it1
+1
+y	it2
+2
+y	it3
+end	true
+false	attempt to yield across a C-call boundary
+end	true
+false	attempt to yield across a C-call boundary
+end	true
+y	pp
+true	false	coroutine_yield_across.lua:7: in
+end	true

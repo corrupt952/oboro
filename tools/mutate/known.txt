@@ -1,0 +1,51 @@
+# Verified equivalent mutants: file, func, kind, line fragment, expr fragment, reason (tab-separated)
+numloop.go	numLoop.run	del-continue	continue		after switch, instructions with want==0 and jmp==0 have r==false and skip nothing
+numloop.go	floorDiv	bound	q > -1<<52		exact 2^52 is an integer; returning directly or via int64 gives the same value
+numloop.go	floorDiv	const	q > -1<<52	1<<52	adjacent boundary value is also an integer, so both paths match
+numloop.go	floorDiv	cond-true	if t == 0		Copysign preserves the sign for non-zero t
+numloop.go	pair	cond-false		== i.a	only disables fusion; executing instructions separately gives the same result
+numloop.go	pair	cond-true	if j.c != i.a || j.b == i.a		only disables fusion
+numloop.go	pair	cond-true	if j.b != i.a		only disables fusion
+numloop.go	pair	del-return	return o		only disables fusion
+numloop.go	pair	del-return	return nMulFAddFL		only disables fusion
+numloop.go	numLoop.run	cond-false	if i.op == nModI || i.op == nDivI		leaves y==0 and falls back to the main VM for the same result
+numloop.go	numLoop.run	drop-or	if i.op == nModI || i.op == nDivI		leaves y==0 and falls back to the main VM for the same result
+numloop.go	numLoop.run	del-assign	y = *nR(b, i.c)		leaves y==0 and falls back to the main VM for the same result
+numloop.go	numLoop.run	cond-false	if (x|y)>>32 == 0		only skips the 32-bit division fast path
+numloop.go	numLoop.run	const-1	if (x|y)>>32 == 0	0	only skips fast path (LHS is non-negative)
+numloop.go	numLoop.run	cond-false	if y := *nR(b, j.b); (y|j.imm)>>32		only skips the 32-bit division fast path
+numloop.go	numLoop.run	const-1	if y := *nR(b, j.b); (y|j.imm)>>32	0	only skips fast path
+numloop.go	numLoop.run	const+1	if int64(y) <= 0	0	divisor 1 falls back to the main VM with the same result
+numloop.go	numLoop.run	cond-true	if step != 1		dividing by 1 yields the same result
+numloop.go	numLoop.run	const-1	if step != 1	1	step==1 divides by 1; step==0 is already filtered out earlier
+numloop.go	numLoop.run	bound	if step > 0 {		integer step==0 exits earlier; float 0 errors in main VM for-prep before reaching here
+numloop.go	numLoop.run	const-1	if step > 0 {	0	step==0 already exits earlier
+numloop.go	numLoop.run	cond-true	if step == 0		falls back to the main VM
+numloop.go	numLoop.run	const+1	if budget <= 0	0	exits with 1 remaining and main VM advances 1 step; step count matches
+numloop.go	numLoop.run	const+1	*n != 0 && budget > 0	0	exits with 1 remaining and main VM advances 1 step; step count matches
+numloop.go	numLoop.run	cond-false	*n != 0 && budget > 0		skips fused loop-back; the next instruction handles it
+numloop.go	numLoop.run	bound <	if int64(x) < 0 && q*int64(y)		when x==0, q*y==x so the RHS condition is false
+numloop.go	numLoop.run	const+1	if int64(x) < 0 && q*int64(y)	0	when x==0, q*y==x so the RHS condition is false
+numloop.go	numLoop.run	cond-true	if uint64(uintptr(v.p)) != i.imm		always falls back to the main VM with the same result
+numloop.go	numLoop.run	cond-true	if v == nil || uint64(uintptr(v.p)) != i.imm		always falls back to the main VM with the same result
+numloop.go	numLoop.run	cond-true	if w == nil || uint64(uintptr(w.p)) != j.imm		executes the second instruction separately
+numloop.go	numLoop.run	cond-false	if i.op == nGetB		falls back on the next table check for the same result
+numloop.go	numLoop.run	cond-false	if v.p == unsafe.Pointer(&hTrue)		falls back to the main VM with the same result
+numloop.go	numLoop.run	cond-false	} else if v.p == unsafe.Pointer(&hFalse)		falls back to the main VM with the same result
+numloop.go	numLoop.run	cond-false	if d := atR(b, i.a); d.p == v.p		rewrites the same pointer (write-barrier bypass shortcut)
+numloop.go	numLoop.run	cond-true	if x >= uint64(len(t.arr)) {		append check also fails and falls back to the main VM for the same result
+numloop.go	numLoop.run	cond-true	if x != uint64(len(t.arr)) ||		falls back to the main VM with the same result
+numloop.go	numLoop.run	drop-or	if x != uint64(len(t.arr)) ||	t.meta != nil	falls back after growing by 1 so main VM sees nil and invokes __newindex
+numloop.go	numLoop.run	cond-false	if v.p == tag {		either rewrites the tag or falls back to the main VM
+numloop.go	numLoop.run	cond-true	if !t.raw || t.meta != nil {		falls back to the main VM with the same result
+numloop.go	numLoop.run	cond-true	if v.p == nil || (*hdr)(v.p).kind != KTable		falls back to the main VM with the same result
+numloop.go	numLoop.run	cond-true	if t.meta != nil || t.lnode		falls back to the main VM with the same result
+numloop.go	numLoop.run	drop-or	if v == nil || !t.raw || t.meta != nil	!t.raw	number tags point to static globals so writing into a normal array is equivalent
+numloop.go	Thread.numLoop	cond-true	if v.p != q {		rewrites the same pointer
+numloop.go	Thread.numLoop	cond-	if l.iter < numLoopTry*numLoopMin		numloop activation heuristic; affects speed only
+numloop.go	Thread.numLoop	bound	if l.iter < numLoopTry*numLoopMin		numloop activation heuristic; affects speed only
+numloop.go	Thread.numLoop	const	l.runs, l.iter = 0, 0		numloop activation heuristic; affects speed only
+numloop.go	Thread.numLoop	del-assign	l.runs, l.iter = 0, 0		numloop activation heuristic; affects speed only
+numloop.go	Thread.numLoop	del-incdec	l.runs++		numloop activation heuristic; affects speed only
+numloop.go	Thread.numLoop	bound	if l.fail++; try > 0 || l.fail > 4	l.fail > 4	rebuild limit heuristic; affects speed only
+numloop.go	Thread.numLoop	const	if l.fail++; try > 0 || l.fail > 4	4	rebuild limit heuristic; affects speed only

@@ -1,0 +1,677 @@
+-- close_basic.lua --
+local function C(n) return setmetatable({},{__close=function(_,e) print("close",n,e) end}) end
+do local a<close> =C"a" local b<close> =C"b" local n<close> =nil local f<close> =false print"body" end
+print((function() local a<close> =C"r" return "v1","v2" end)()) print(pcall(function() local a<close> =C"e1" local b<close> =C"e2" error("E",0) end))
+print(pcall(function() local a<close> =C"o" local b<close> =setmetatable({},{__close=function(_,e) error("in close:"..tostring(e),0) end}) error("first",0) end))
+print(pcall(function() local x<close> =42 end)) print(pcall(function() local x<close> ={} end)) for i=1,2 do local c<close> =C(i) if i==1 then goto cont end print"two" ::cont:: end
+while true do local w<close> =C"w" break end
+local co=coroutine.wrap(function() local c<close> =setmetatable({},{__close=function() coroutine.yield("inclose") print("after") end}) coroutine.yield"body" return "done" end) print(co()) print(co()) print(co())
+local co2=coroutine.create(function() local c<close> =C"co" coroutine.yield() end) coroutine.resume(co2) print(coroutine.close(co2),coroutine.status(co2))
+-- close_basic.out --
+body
+close	b	nil
+close	a	nil
+close	r	nil
+v1	v2
+close	e2	E
+close	e1	E
+false	E
+close	o	in close:first
+false	in close:first
+false	close_basic.lua:5: variable 'x' got a non-closable value
+false	close_basic.lua:5: variable 'x' got a non-closable value
+close	1	nil
+two
+close	2	nil
+close	w	nil
+body
+inclose
+after
+done
+close	co	nil
+true	dead
+-- close_coroutine.lua --
+local function C(n) return setmetatable({},{__close=function(_,x) print(n,x) end}) end
+local w=coroutine.wrap(function() local a<close> =C"a" for i in (function() return coroutine.yield("it") end),nil,nil,C"for" do print("i",i) coroutine.yield("body") end return "fin" end)
+print(w()) print(w(5)) print(w()) print(w(nil))
+local co=coroutine.create(function() local a<close> =C"x" local b<close> =C"y" pcall(function() local c<close> =C"z" coroutine.yield(1) end) end)
+print(coroutine.resume(co)) print(coroutine.close(co),coroutine.status(co)) print(coroutine.resume(co))
+local w2=coroutine.wrap(function() local a<close> =C"err" error("boom",0) end) print(pcall(w2))
+-- close_coroutine.out --
+it
+i	5
+body
+it
+for	nil
+a	nil
+fin
+true	1
+z	nil
+y	nil
+x	nil
+true	dead
+false	cannot resume dead coroutine
+err	boom
+false	boom
+-- close_multi_errors.lua --
+local function C(n,e) return setmetatable({},{__close=function(_,x) print(n,x) if e then error(e,0) end end}) end
+print(pcall(function() local a<close> =C("a") local b<close> =C("b","eb") local c<close> =C("c","ec") error("body",0) end))
+print(pcall(function() local a<close> =C("a") local b<close> =C("b","eb") return 1 end))
+print(pcall(function() for i=1,3 do local x<close> =C(i,i==2 and "loop") end end))
+local function f() local x<close> =C"tail" return (function() print"callee" return "v" end)() end print(f())
+do local x<close> =C"outer" do local y<close> =C"inner" end print"mid" end
+print(pcall(function() local t=setmetatable({},{__close=function() end}) local x<close> =t getmetatable(t).__close=nil end))
+-- close_multi_errors.out --
+c	body
+b	ec
+a	eb
+false	eb
+b	nil
+a	eb
+false	eb
+1	nil
+2	nil
+false	loop
+callee
+tail	nil
+v
+inner	nil
+mid
+outer	nil
+false	close_multi_errors.lua:7: attempt to call a nil value (metamethod 'close')
+-- close_paths.lua --
+-- Exercise <close> unwinding paths while preserving return values, arguments, errors, and coroutine status visibility.
+local log = {}
+local function tbc(name, f) return setmetatable({name}, {__close = function(self, e) log[#log + 1] = name .. ":" .. tostring(self[1] == name) .. ":" .. (type(e) == "table" and "table" .. #e or tostring(e)) if f then return f(self, e) end end}) end
+local function show(what, ok, v, ...) if type(v) == "table" then v = "table" .. #v end print(what, select("#", ...), ok, v, ...) print("  ", table.concat(log, " ")) log = {} end
+local function many(n) if n == 0 then return end return n, many(n - 1) end
+local function deep(n, f) if n == 0 then return f() end local a, b, c = n, n + 1, n + 2 local r = table.pack(deep(n - 1, f)) assert(a == n and b == n + 1 and c == n + 2) return table.unpack(r, 1, r.n) end
+for _, d in ipairs{0, 3, 40, 150} do
+  for _, n in ipairs{0, 1, 2, 5, 60} do
+    local function last(...) return select("#", ...), (select(select("#", ...) > 0 and -1 or 1, ...)) end
+    show("return " .. d .. " " .. n, last(deep(d, function() local a <close> = tbc("a", function() return many(20) end) local b <close> = tbc("b", function() return deep(30, function() return 1, 2, 3 end) end) return many(n) end)))
+    show("vararg " .. d .. " " .. n, last(deep(d, function() return (function(...) local a <close> = tbc("a", collectgarbage and function() return many(9) end) local x = select("#", ...) return x, ... end)(many(n)) end)))
+    show("break " .. d .. " " .. n, last(deep(d, function() local s, k = 0, "keep" for i = 1, 3 do local a <close> = tbc("a" .. i, function() s = s + i end) local b <close> = nil local c <close> = false if i == 2 then break end end return s, k, many(n) end)))
+    show("error " .. d .. " " .. n, pcall(deep, d, function() local a <close> = tbc("a", function(_, e) assert(type(e) == "table") error("second", 0) end) local b <close> = tbc("b") error({many(n)}) end))
+    show("error chain " .. d .. " " .. n, pcall(deep, d, function() local x, y, z = many(3) local a <close> = tbc("a") local b <close> = tbc("b", function(_, e) error(tostring(e) .. "+b", 0) end) local c <close> = tbc("c", function(_, e) error(tostring(e) .. "+c", 0) end) return x, y, z end))
+    show("for " .. d .. " " .. n, last(deep(d, function() local s = 0 for k in next, {1, 2, 3}, nil, tbc("it", function() s = s + 100 end) do s = s + k if n == 5 then return s, "early" end end return s end)))
+    show("xpcall " .. d .. " " .. n, xpcall(deep, function(e) return "handled " .. tostring(e), 1 end, d, function() local a <close> = tbc("a") local b <close> = tbc("b", function() local c <close> = tbc("inner") end) error("e" .. n, 0) end))
+  end
+end
+show("not closable", pcall(function() local a <close> = tbc("a") local b <close> = {} end))
+show("close removed", pcall(function() local m = {__close = print} local a <close> = tbc("a") local b <close> = setmetatable({}, m) m.__close = nil return 1 end))
+show("close not callable", pcall(function() local m = {__close = 5} local a <close> = tbc("a") local b <close> = setmetatable({}, m) return 1 end))
+show("handler fails", xpcall(function() local a <close> = tbc("a") error("x", 0) end, function(e) error("again", 0) end))
+-- Coroutines: yielding __close, coroutine.close, and status checks
+local function yielder(name) return tbc(name, function(_, e) local v = coroutine.yield(name, e) log[#log + 1] = tostring(v) end) end
+for mode = 1, 4 do
+  local co = coroutine.create(function(...)
+    local a <close> = yielder("ya") local b <close> = tbc("b") local c <close> = yielder("yc")
+    local x = coroutine.yield("body", ...)
+    if mode == 2 then error("boom", 0) elseif mode == 3 then return many(30) end
+    return x, ...
+  end)
+  local i = 0
+  print(mode, coroutine.status(co), coroutine.isyieldable(co))
+  while coroutine.status(co) ~= "dead" and i < 9 do i = i + 1 show("resume " .. i, coroutine.resume(co, i, i * 2)) print("  ", coroutine.status(co), coroutine.isyieldable(co)) if mode == 4 and i == 2 then break end end
+  show("close", pcall(coroutine.close, co)) print("  ", coroutine.status(co), coroutine.isyieldable(co)) show("dead", coroutine.resume(co)) show("close again", coroutine.close(co))
+end
+for _, bad in ipairs{false, true} do
+  local co = coroutine.wrap(function() local a <close> = tbc("a", bad and function() error("in close", 0) end) local c = coroutine.create(function() local z <close> = tbc("z", bad and function(_, e) error(tostring(e) .. " z", 0) end) coroutine.yield(coroutine.isyieldable()) end) print(coroutine.resume(c)) print(coroutine.close(c)) print(coroutine.status(c), coroutine.resume(c)) return "end" end)
+  show("wrap", pcall(co)) show("wrap dead", pcall(co))
+end
+local fresh = coroutine.create(print) print(coroutine.close(fresh), coroutine.status(fresh), coroutine.resume(fresh)) print(coroutine.isyieldable(), coroutine.isyieldable(coroutine.running()), coroutine.running() == coroutine.running())
+local me me = coroutine.create(function() print(pcall(coroutine.close, me)) print(coroutine.resume(me)) print(coroutine.status(me), coroutine.isyieldable(me)) local o = coroutine.create(function() print(coroutine.status(me), pcall(coroutine.close, me)) print(coroutine.resume(me)) end) print(coroutine.resume(o)) end) print(coroutine.resume(me))
+-- Values remain intact when <close> runs inside higher-order stdlib functions
+local s = {4, 2, 9, 1, 7} table.sort(s, function(a, b) local x <close> = tbc("s", function() return many(40) end) return a < b end) print(table.concat(s, " "), #log > 0) log = {}
+print((("abc"):gsub("%w", function(c) local x <close> = tbc("g", function() return many(40) end) return c .. c end))) log = {}
+print(load((function() local n = 0 return function() local x <close> = tbc("l", function() return many(10) end) n = n + 1 return ({"return ", "1", "+2"})[n] end end)())()) log = {}
+local mt = {__index = function(t, k) local x <close> = tbc("i", function() return many(30) end) return k .. "?" end, __lt = function(a, b) local x <close> = tbc("lt", function() return false end) return true end, __concat = function() local x <close> = tbc("cc", function() return many(3) end) return "cat" end}
+local o = setmetatable({}, mt) local p, q, r = o.a, o < o, "x" .. o print(p, q, r, o.b .. o.c) show("meta")
+-- Fixed return counts and istailcall flags
+do
+local function many(n) if n == 0 then return end return n, many(n - 1) end
+local function c() return setmetatable({}, {__close = function() local a, b, c = many(12) return a, b, c end}) end
+local function f1(x, y) local z = x + y local t <close> = c() return x, y, z end
+local function f2(x, y) local t <close> = c() local z = x * y return z, x, y, z + 1, "e" end
+local function f3(x) local t <close> = c() return x end
+local function f4(x) local t <close> = c() local u <close> = c() return x + 1, x + 2, {x} , many(3) end
+local function f5(...) local t <close> = c() return ..., 5, 6 end
+local function f6(...) local t <close> = c() local a, b = ... return b, a, b end
+local function deep(n, f, ...) if n == 0 then return f(...) end local a <const> = n return (function(...) return ... end)(deep(n - 1, f, ...)) end
+for _, d in ipairs{0, 1, 7, 60} do
+  print(f1(1, 2)) print((f1(1, 2))) print(deep(d, f1, 3, 4)) print(deep(d, f2, 5, 6)) print(deep(d, f3, 7)) print(select("#", deep(d, f4, 8)), (select(5, deep(d, f4, 8)))) print(deep(d, f5, 1, 2)) print(deep(d, f6, 1, 2))
+  local co = coroutine.wrap(function(...) print(f1(...)) print(f2(...)) coroutine.yield(f1(...)) return f2(...) end) print(co(3, 4)) print(co())
+end
+local function ti() local r = debug.getinfo(1, "t").istailcall return r end
+local function tc() return ti() end
+local function outer() local a = tc() local b = ti() local c = tc() local d = ti() return a, b, c, d end
+print(outer()) print(outer()) local function chain() return outer() end print(chain()) print(ti())
+end
+-- close_paths.out --
+return 0 0	0	0	nil
+  	b:true:nil a:true:nil
+vararg 0 0	0	1	0
+  	a:true:nil
+break 0 0	0	2	keep
+  	a1:true:nil a2:true:nil
+error 0 0	0	false	second
+  	b:true:table0 a:true:table0
+error chain 0 0	0	false	nil+c+b
+  	c:true:nil b:true:nil+c a:true:nil+c+b
+for 0 0	0	1	106
+  	it:true:nil
+xpcall 0 0	0	false	handled e0
+  	b:true:handled e0 inner:true:nil a:true:handled e0
+return 0 1	0	1	1
+  	b:true:nil a:true:nil
+vararg 0 1	0	2	1
+  	a:true:nil
+break 0 1	0	3	1
+  	a1:true:nil a2:true:nil
+error 0 1	0	false	second
+  	b:true:table1 a:true:table1
+error chain 0 1	0	false	nil+c+b
+  	c:true:nil b:true:nil+c a:true:nil+c+b
+for 0 1	0	1	106
+  	it:true:nil
+xpcall 0 1	0	false	handled e1
+  	b:true:handled e1 inner:true:nil a:true:handled e1
+return 0 2	0	2	1
+  	b:true:nil a:true:nil
+vararg 0 2	0	3	1
+  	a:true:nil
+break 0 2	0	4	1
+  	a1:true:nil a2:true:nil
+error 0 2	0	false	second
+  	b:true:table2 a:true:table2
+error chain 0 2	0	false	nil+c+b
+  	c:true:nil b:true:nil+c a:true:nil+c+b
+for 0 2	0	1	106
+  	it:true:nil
+xpcall 0 2	0	false	handled e2
+  	b:true:handled e2 inner:true:nil a:true:handled e2
+return 0 5	0	5	1
+  	b:true:nil a:true:nil
+vararg 0 5	0	6	1
+  	a:true:nil
+break 0 5	0	7	1
+  	a1:true:nil a2:true:nil
+error 0 5	0	false	second
+  	b:true:table5 a:true:table5
+error chain 0 5	0	false	nil+c+b
+  	c:true:nil b:true:nil+c a:true:nil+c+b
+for 0 5	0	2	early
+  	it:true:nil
+xpcall 0 5	0	false	handled e5
+  	b:true:handled e5 inner:true:nil a:true:handled e5
+return 0 60	0	60	1
+  	b:true:nil a:true:nil
+vararg 0 60	0	61	1
+  	a:true:nil
+break 0 60	0	62	1
+  	a1:true:nil a2:true:nil
+error 0 60	0	false	second
+  	b:true:table60 a:true:table60
+error chain 0 60	0	false	nil+c+b
+  	c:true:nil b:true:nil+c a:true:nil+c+b
+for 0 60	0	1	106
+  	it:true:nil
+xpcall 0 60	0	false	handled e60
+  	b:true:handled e60 inner:true:nil a:true:handled e60
+return 3 0	0	0	nil
+  	b:true:nil a:true:nil
+vararg 3 0	0	1	0
+  	a:true:nil
+break 3 0	0	2	keep
+  	a1:true:nil a2:true:nil
+error 3 0	0	false	second
+  	b:true:table0 a:true:table0
+error chain 3 0	0	false	nil+c+b
+  	c:true:nil b:true:nil+c a:true:nil+c+b
+for 3 0	0	1	106
+  	it:true:nil
+xpcall 3 0	0	false	handled e0
+  	b:true:handled e0 inner:true:nil a:true:handled e0
+return 3 1	0	1	1
+  	b:true:nil a:true:nil
+vararg 3 1	0	2	1
+  	a:true:nil
+break 3 1	0	3	1
+  	a1:true:nil a2:true:nil
+error 3 1	0	false	second
+  	b:true:table1 a:true:table1
+error chain 3 1	0	false	nil+c+b
+  	c:true:nil b:true:nil+c a:true:nil+c+b
+for 3 1	0	1	106
+  	it:true:nil
+xpcall 3 1	0	false	handled e1
+  	b:true:handled e1 inner:true:nil a:true:handled e1
+return 3 2	0	2	1
+  	b:true:nil a:true:nil
+vararg 3 2	0	3	1
+  	a:true:nil
+break 3 2	0	4	1
+  	a1:true:nil a2:true:nil
+error 3 2	0	false	second
+  	b:true:table2 a:true:table2
+error chain 3 2	0	false	nil+c+b
+  	c:true:nil b:true:nil+c a:true:nil+c+b
+for 3 2	0	1	106
+  	it:true:nil
+xpcall 3 2	0	false	handled e2
+  	b:true:handled e2 inner:true:nil a:true:handled e2
+return 3 5	0	5	1
+  	b:true:nil a:true:nil
+vararg 3 5	0	6	1
+  	a:true:nil
+break 3 5	0	7	1
+  	a1:true:nil a2:true:nil
+error 3 5	0	false	second
+  	b:true:table5 a:true:table5
+error chain 3 5	0	false	nil+c+b
+  	c:true:nil b:true:nil+c a:true:nil+c+b
+for 3 5	0	2	early
+  	it:true:nil
+xpcall 3 5	0	false	handled e5
+  	b:true:handled e5 inner:true:nil a:true:handled e5
+return 3 60	0	60	1
+  	b:true:nil a:true:nil
+vararg 3 60	0	61	1
+  	a:true:nil
+break 3 60	0	62	1
+  	a1:true:nil a2:true:nil
+error 3 60	0	false	second
+  	b:true:table60 a:true:table60
+error chain 3 60	0	false	nil+c+b
+  	c:true:nil b:true:nil+c a:true:nil+c+b
+for 3 60	0	1	106
+  	it:true:nil
+xpcall 3 60	0	false	handled e60
+  	b:true:handled e60 inner:true:nil a:true:handled e60
+return 40 0	0	0	nil
+  	b:true:nil a:true:nil
+vararg 40 0	0	1	0
+  	a:true:nil
+break 40 0	0	2	keep
+  	a1:true:nil a2:true:nil
+error 40 0	0	false	second
+  	b:true:table0 a:true:table0
+error chain 40 0	0	false	nil+c+b
+  	c:true:nil b:true:nil+c a:true:nil+c+b
+for 40 0	0	1	106
+  	it:true:nil
+xpcall 40 0	0	false	handled e0
+  	b:true:handled e0 inner:true:nil a:true:handled e0
+return 40 1	0	1	1
+  	b:true:nil a:true:nil
+vararg 40 1	0	2	1
+  	a:true:nil
+break 40 1	0	3	1
+  	a1:true:nil a2:true:nil
+error 40 1	0	false	second
+  	b:true:table1 a:true:table1
+error chain 40 1	0	false	nil+c+b
+  	c:true:nil b:true:nil+c a:true:nil+c+b
+for 40 1	0	1	106
+  	it:true:nil
+xpcall 40 1	0	false	handled e1
+  	b:true:handled e1 inner:true:nil a:true:handled e1
+return 40 2	0	2	1
+  	b:true:nil a:true:nil
+vararg 40 2	0	3	1
+  	a:true:nil
+break 40 2	0	4	1
+  	a1:true:nil a2:true:nil
+error 40 2	0	false	second
+  	b:true:table2 a:true:table2
+error chain 40 2	0	false	nil+c+b
+  	c:true:nil b:true:nil+c a:true:nil+c+b
+for 40 2	0	1	106
+  	it:true:nil
+xpcall 40 2	0	false	handled e2
+  	b:true:handled e2 inner:true:nil a:true:handled e2
+return 40 5	0	5	1
+  	b:true:nil a:true:nil
+vararg 40 5	0	6	1
+  	a:true:nil
+break 40 5	0	7	1
+  	a1:true:nil a2:true:nil
+error 40 5	0	false	second
+  	b:true:table5 a:true:table5
+error chain 40 5	0	false	nil+c+b
+  	c:true:nil b:true:nil+c a:true:nil+c+b
+for 40 5	0	2	early
+  	it:true:nil
+xpcall 40 5	0	false	handled e5
+  	b:true:handled e5 inner:true:nil a:true:handled e5
+return 40 60	0	60	1
+  	b:true:nil a:true:nil
+vararg 40 60	0	61	1
+  	a:true:nil
+break 40 60	0	62	1
+  	a1:true:nil a2:true:nil
+error 40 60	0	false	second
+  	b:true:table60 a:true:table60
+error chain 40 60	0	false	nil+c+b
+  	c:true:nil b:true:nil+c a:true:nil+c+b
+for 40 60	0	1	106
+  	it:true:nil
+xpcall 40 60	0	false	handled e60
+  	b:true:handled e60 inner:true:nil a:true:handled e60
+return 150 0	0	0	nil
+  	b:true:nil a:true:nil
+vararg 150 0	0	1	0
+  	a:true:nil
+break 150 0	0	2	keep
+  	a1:true:nil a2:true:nil
+error 150 0	0	false	second
+  	b:true:table0 a:true:table0
+error chain 150 0	0	false	nil+c+b
+  	c:true:nil b:true:nil+c a:true:nil+c+b
+for 150 0	0	1	106
+  	it:true:nil
+xpcall 150 0	0	false	handled e0
+  	b:true:handled e0 inner:true:nil a:true:handled e0
+return 150 1	0	1	1
+  	b:true:nil a:true:nil
+vararg 150 1	0	2	1
+  	a:true:nil
+break 150 1	0	3	1
+  	a1:true:nil a2:true:nil
+error 150 1	0	false	second
+  	b:true:table1 a:true:table1
+error chain 150 1	0	false	nil+c+b
+  	c:true:nil b:true:nil+c a:true:nil+c+b
+for 150 1	0	1	106
+  	it:true:nil
+xpcall 150 1	0	false	handled e1
+  	b:true:handled e1 inner:true:nil a:true:handled e1
+return 150 2	0	2	1
+  	b:true:nil a:true:nil
+vararg 150 2	0	3	1
+  	a:true:nil
+break 150 2	0	4	1
+  	a1:true:nil a2:true:nil
+error 150 2	0	false	second
+  	b:true:table2 a:true:table2
+error chain 150 2	0	false	nil+c+b
+  	c:true:nil b:true:nil+c a:true:nil+c+b
+for 150 2	0	1	106
+  	it:true:nil
+xpcall 150 2	0	false	handled e2
+  	b:true:handled e2 inner:true:nil a:true:handled e2
+return 150 5	0	5	1
+  	b:true:nil a:true:nil
+vararg 150 5	0	6	1
+  	a:true:nil
+break 150 5	0	7	1
+  	a1:true:nil a2:true:nil
+error 150 5	0	false	second
+  	b:true:table5 a:true:table5
+error chain 150 5	0	false	nil+c+b
+  	c:true:nil b:true:nil+c a:true:nil+c+b
+for 150 5	0	2	early
+  	it:true:nil
+xpcall 150 5	0	false	handled e5
+  	b:true:handled e5 inner:true:nil a:true:handled e5
+return 150 60	0	60	1
+  	b:true:nil a:true:nil
+vararg 150 60	0	61	1
+  	a:true:nil
+break 150 60	0	62	1
+  	a1:true:nil a2:true:nil
+error 150 60	0	false	second
+  	b:true:table60 a:true:table60
+error chain 150 60	0	false	nil+c+b
+  	c:true:nil b:true:nil+c a:true:nil+c+b
+for 150 60	0	1	106
+  	it:true:nil
+xpcall 150 60	0	false	handled e60
+  	b:true:handled e60 inner:true:nil a:true:handled e60
+not closable	0	false	close_paths.lua:19: variable 'b' got a non-closable value
+  	a:true:close_paths.lua:19: variable 'b' got a non-closable value
+close removed	0	false	close_paths.lua:20: attempt to call a nil value (metamethod 'close')
+  	a:true:close_paths.lua:20: attempt to call a nil value (metamethod 'close')
+close not callable	0	false	close_paths.lua:21: attempt to call a number value (metamethod 'close')
+  	a:true:close_paths.lua:21: attempt to call a number value (metamethod 'close')
+handler fails	0	false	error in error handling
+  	a:true:error in error handling
+1	suspended	true
+resume 1	2	true	body	1	2
+  	
+  	suspended	true
+resume 2	1	true	yc	nil
+  	yc:true:nil
+  	suspended	true
+resume 3	1	true	ya	nil
+  	3 b:true:nil ya:true:nil
+  	suspended	true
+resume 4	2	true	2	1	2
+  	4
+  	dead	true
+close	0	true	true
+  	
+  	dead	true
+dead	0	false	cannot resume dead coroutine
+  	
+close again	0	true	nil
+  	
+2	suspended	true
+resume 1	2	true	body	1	2
+  	
+  	suspended	true
+resume 2	0	false	boom
+  	
+  	dead	true
+close	1	true	false	attempt to yield across a C-call boundary
+  	yc:true:boom b:true:attempt to yield across a C-call boundary ya:true:attempt to yield across a C-call boundary
+  	dead	true
+dead	0	false	cannot resume dead coroutine
+  	
+close again	0	true	nil
+  	
+3	suspended	true
+resume 1	2	true	body	1	2
+  	
+  	suspended	true
+resume 2	1	true	yc	nil
+  	yc:true:nil
+  	suspended	true
+resume 3	1	true	ya	nil
+  	3 b:true:nil ya:true:nil
+  	suspended	true
+resume 4	29	true	30	29	28	27	26	25	24	23	22	21	20	19	18	17	16	15	14	13	12	11	10	9	8	7	6	5	4	3	2	1
+  	4
+  	dead	true
+close	0	true	true
+  	
+  	dead	true
+dead	0	false	cannot resume dead coroutine
+  	
+close again	0	true	nil
+  	
+4	suspended	true
+resume 1	2	true	body	1	2
+  	
+  	suspended	true
+resume 2	1	true	yc	nil
+  	yc:true:nil
+  	suspended	true
+close	1	true	false	attempt to yield across a C-call boundary
+  	b:true:nil ya:true:nil
+  	dead	true
+dead	0	false	cannot resume dead coroutine
+  	
+close again	0	true	nil
+  	
+true	true
+true
+dead	false	cannot resume dead coroutine
+wrap	0	true	end
+  	z:true:nil a:true:nil
+wrap dead	0	false	cannot resume dead coroutine
+  	
+true	true
+false	nil z
+dead	false	cannot resume dead coroutine
+wrap	0	false	in close
+  	z:true:nil a:true:nil
+wrap dead	0	false	cannot resume dead coroutine
+  	
+true	dead	false	cannot resume dead coroutine
+false	false	true
+true
+1 2 4 7 9	true
+aabbcc
+3
+a?	true	cat	b?c?
+meta	0	nil	nil
+  	i:true:nil lt:true:nil cc:true:nil i:true:nil i:true:nil
+1	2	3
+1
+3	4	7
+30	5	6	31	e
+7
+6	2
+1	5	6
+2	1	2
+3	4	7
+12	3	4	13	e
+3	4	7
+12	3	4	13	e
+1	2	3
+1
+3	4	7
+30	5	6	31	e
+7
+6	2
+1	5	6
+2	1	2
+3	4	7
+12	3	4	13	e
+3	4	7
+12	3	4	13	e
+1	2	3
+1
+3	4	7
+30	5	6	31	e
+7
+6	2
+1	5	6
+2	1	2
+3	4	7
+12	3	4	13	e
+3	4	7
+12	3	4	13	e
+1	2	3
+1
+3	4	7
+30	5	6	31	e
+7
+6	2
+1	5	6
+2	1	2
+3	4	7
+12	3	4	13	e
+3	4	7
+12	3	4	13	e
+true	false	true	false
+true	false	true	false
+true	false	true	false
+false
+-- close_tailcall_scope.lua --
+-- return f() stays a tail call when no <close> is in scope; otherwise (or inside a for with a closing value) it is a regular call
+local log = {}
+local function new(n) return setmetatable({}, {__close = function() log[#log + 1] = n end}) end
+local function istail() return debug.getinfo(2, "t").istailcall end
+local function t() return (debug.getinfo(1, "t").istailcall) end
+local function show(name, ...) print(name, ..., table.concat(log, ",")) log = {} end
+
+local function loop(k) if k < 0 then local x <close> = nil end if k == 0 then return "ok" end return loop(k - 1) end
+print(pcall(loop, 1000000))
+local function loop2(k) do local x <close> = k % 100000 == 0 and new(k) or nil end if k == 0 then return "ok" end return loop2(k - 1) end
+print(pcall(loop2, 300000)) show("loop2")
+
+local function inside() local a <close> = new "a" return t() end
+show("inside", inside())
+local function nested() local a <close> = new "a" do do return t() end end end
+show("nested", nested())
+local function inner() do local a <close> = new "a" end return t() end
+show("after", inner())
+local function outer() local a <close> = new "a" do local b <close> = new "b" end return t() end
+show("outer", outer())
+local function before() if log then return t() end local a <close> = new "a" end
+show("before", before())
+local function jump(n)
+  do local a <close> = new "a" if n then goto out end end
+  do return "x" end
+  ::out:: return t()
+end
+show("goto", jump(1)) show("goto2", jump())
+local function back(n)
+  ::top:: n = n - 1
+  if n < 0 then return t() end
+  local a <close> = new(n)
+  goto top
+end
+show("back", back(3))
+local function brk() while true do local a <close> = new "a" break end return t() end
+show("break", brk())
+local function rep(n) repeat local a <close> = new(n) n = n - 1 until n == 0 return t() end
+show("repeat", rep(2))
+local function once(_, c) if not c then return 1 end end
+local function gen(v) for i in once, nil, nil, v do if i > 1 then return end end return t() end
+show("for", gen(new "f")) show("for nil", gen())
+local function gen2(v) for i in once, nil, nil, v do return t() end end
+show("in for", gen2(new "f"))
+local function gen3(v) for i in once, nil, nil, v do break end return t() end
+show("for break", gen3(new "f"))
+local function args(...) return select("#", ...), ... end
+local function go() do local a <close> = new "a" end return args(1, nil, 3) end
+print(go())
+local function goin(v) do local a <close> = new "a" end return string.rep("x", 3) end
+print(goin()) show("Go func")
+local function inl(a) local b <close> = new "b" a = a + 1 do return a end end
+print(inl(1)) show("value")
+local co = coroutine.wrap(function() do local a <close> = setmetatable({}, {__close = function() coroutine.yield "y" end}) end return args(5) end)
+print(co()) print(co())
+-- close_tailcall_scope.out --
+true	ok
+true	ok
+loop2	nil	300000,200000,100000,0
+inside	false	a
+nested	false	a
+after	true	a
+outer	false	b,a
+before	true	
+goto	true	a
+goto2	x	a
+back	true	2,1,0
+break	true	a
+repeat	true	2,1
+for	true	f
+for nil	true	
+in for	false	f
+for break	true	f
+3	1	nil	3
+xxx
+Go func	nil	a,a
+2
+value	nil	b
+y
+1	5
+-- close_yield_in_unwind.lua --
+local function C(n) return setmetatable({},{__close=function(_,x) coroutine.yield("y"..n) print(n,x) end}) end
+local co=coroutine.create(function() local ok,e=pcall(function() local a<close> =C"a" local b<close> =C"b" error("E",0) end) print(ok,e) return (function() local c<close> =C"c" return 1,2,3 end)() end)
+for i=1,5 do print(coroutine.status(co),coroutine.resume(co)) end
+-- close_yield_in_unwind.out --
+suspended	true	yb
+b	E
+suspended	true	ya
+a	E
+false	E
+suspended	true	yc
+c	nil
+suspended	true	1	2	3
+dead	false	cannot resume dead coroutine

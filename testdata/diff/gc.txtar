@@ -1,0 +1,481 @@
+-- exit_in_gc.lua --
+-- A __gc finalizer calling os.exit(true, true) should still run remaining __gc finalizers in reverse order on shutdown
+local function mk(n) setmetatable({}, {__gc = function() io.write(n, " ") if n == 3 then os.exit(true, true) end end}) end
+KEEP = setmetatable({}, {__gc = function() io.write("keep ") end})
+mk(1) mk(2) mk(3) mk(4)
+collectgarbage()
+io.write("unreachable\n")
+-- exit_in_gc.out.hex --
+34203320322031206b65657020
+-- gc_at_exit.lua --
+for i=1,3 do _G["o"..i]=setmetatable({},{__gc=function() print("gc",i) end}) end print"end"
+-- gc_at_exit.out --
+end
+gc	3
+gc	2
+gc	1
+-- gc_churn.lua --
+local keep={} for i=1,200000 do local s="k"..(i%1000) keep[s]={i,s} end local n,sum=0,0 for k,v in pairs(keep) do n=n+1 sum=sum+v[1] assert(v[2]==k) end print(n,sum) local parts={} for i=1,2000 do parts[#parts+1]=tostring(i) end print(#table.concat(parts)) local s="" for i=1,3000 do s=s..i%10 end print(#s,s:sub(-5))
+-- gc_churn.out --
+1000	199500500
+6893
+3000	67890
+-- gc_deep_stack.lua --
+-- Shrinking a deep recursion stack via collectgarbage preserves suspended values, args, varargs, and <close> variables.
+local function sum(...) local s = 0 for i = 1, select("#", ...) do s = s + (select(i, ...) or 0) end return s end
+local function deep(n) if n == 0 then return 0 end return 1 + deep(n - 1) end
+local function deepc(n, x) local y = {x + n} if n == 0 then coroutine.yield("down") return y[1] end local r = deepc(n - 1, x) return r + y[1] end
+local cos = {}
+for i = 1, 6 do
+  cos[i] = coroutine.create(function(...)
+    local a, b, c = ...
+    local d = deep(3000)
+    local r = {a, coroutine.yield(d), b, (coroutine.yield(d + 1)), c, coroutine.yield(d + 2)}
+    local t <close> = setmetatable({}, {__close = function() print("close", i, a, b, c) end})
+    local up = function() a = a + 1 return a end
+    coroutine.yield(up)
+    r[#r + 1] = a
+    local z = deepc(2000, i)
+    coroutine.yield("up", z, sum(...))
+    for k, v in pairs({p = 1}) do coroutine.yield(k, v) end
+    return a, b, c, table.unpack(r, 1, #r)
+  end)
+end
+local function all(...)
+  for i = 1, #cos do
+    local r = table.pack(coroutine.resume(cos[i], ...))
+    if type(r[2]) == "function" then r[2] = r[2]() + r[2]() end
+    collectgarbage()
+    print(i, table.unpack(r, 1, r.n))
+  end
+end
+all(10, 20, 30, 40)
+all({} and 1, 2, 3) collectgarbage()
+all(4, 5) all(6, 7, 8) all() all() all() all() all()
+-- Shrink at deep and shallow points on the main thread
+local function rec(n, ...)
+  local a, b = n, {n}
+  if n == 0 then collectgarbage() return sum(...) end
+  local r = rec(n - 1, n, ...)
+  if n % 500 == 0 then collectgarbage() end
+  return r + a + b[1]
+end
+print(rec(150, 1, 2, 3))
+local function rec2(n) local a <const>, b = n, {n} if n == 0 then collectgarbage() return 0 end local r = rec2(n - 1) if n % 700 == 0 then collectgarbage() end return r + a - b[1] + 1 end
+for i = 1, 3 do print(rec2(5000), deep(100)) end
+-- Shrink from inside a deep coroutine (also shrinks parent stack)
+local co = coroutine.wrap(function(x) local q = {x} deep(8000) collectgarbage() local v = coroutine.yield(q[1], deep(50)) collectgarbage() return v, q[1] end)
+local function parent(n) local k = {n} if n == 0 then local a, b = co("in") return a, b end local a, b = parent(n - 1) return a, b + k[1] end
+print(parent(2000)) print(parent == nil, co("again"))
+-- Shrink during table field access and metamethods
+local mt = {__index = function(t, k) deep(4000) collectgarbage() return k .. "!" end, __add = function(a, b) deep(4000) collectgarbage() return 7 end, __lt = function() deep(3000) collectgarbage() return true end, __concat = function(a, b) deep(3000) collectgarbage() return "c" end}
+local o, l1, l2 = setmetatable({}, mt), {1}, "l2"
+print(o.abc, o + 1, 1 + o, o < o, o .. "x", "a" .. "b" .. o, l1[1], l2)
+print(select("#", deep(10), o.x, o.y, l2), (function(...) deep(4000) collectgarbage() return ... end)(1, nil, l2, nil))
+print(pcall(function() local x = {1} deep(5000) collectgarbage() error(x[1]) end))
+-- Shrink inside table.sort and gsub callbacks
+local s = {5, 3, 8, 1, 9, 2} table.sort(s, function(a, b) deep(2000) collectgarbage() return a < b end) print(table.concat(s, " "))
+print((("abc"):gsub(".", function(c) deep(2000) collectgarbage() return c .. c end)))
+-- gc_deep_stack.out --
+1	true	3000
+2	true	3000
+3	true	3000
+4	true	3000
+5	true	3000
+6	true	3000
+1	true	3001
+2	true	3001
+3	true	3001
+4	true	3001
+5	true	3001
+6	true	3001
+1	true	3002
+2	true	3002
+3	true	3002
+4	true	3002
+5	true	3002
+6	true	3002
+1	true	23
+2	true	23
+3	true	23
+4	true	23
+5	true	23
+6	true	23
+1	true	down
+2	true	down
+3	true	down
+4	true	down
+5	true	down
+6	true	down
+1	true	up	2003001	100
+2	true	up	2005002	100
+3	true	up	2007003	100
+4	true	up	2009004	100
+5	true	up	2011005	100
+6	true	up	2013006	100
+1	true	p	1
+2	true	p	1
+3	true	p	1
+4	true	p	1
+5	true	p	1
+6	true	p	1
+close	1	12	20	30
+1	true	12	20	30	10	1	20	4	30	6	7	8	12
+close	2	12	20	30
+2	true	12	20	30	10	1	20	4	30	6	7	8	12
+close	3	12	20	30
+3	true	12	20	30	10	1	20	4	30	6	7	8	12
+close	4	12	20	30
+4	true	12	20	30	10	1	20	4	30	6	7	8	12
+close	5	12	20	30
+5	true	12	20	30	10	1	20	4	30	6	7	8	12
+close	6	12	20	30
+6	true	12	20	30	10	1	20	4	30	6	7	8	12
+1	false	cannot resume dead coroutine
+2	false	cannot resume dead coroutine
+3	false	cannot resume dead coroutine
+4	false	cannot resume dead coroutine
+5	false	cannot resume dead coroutine
+6	false	cannot resume dead coroutine
+33981
+5000	100
+5000	100
+5000	100
+in	2001050
+false	again	in
+abc!	7	7	true	c	ac	1	l2
+4	1	nil	l2	nil
+false	1
+1 2 3 5 8 9
+aabbcc
+-- gc_during.lua --
+-- Automatic GC and GC during traversal: live values stay alive and traversal runs to completion.
+local function count(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
+local W = setmetatable({}, {__mode = "k"}) local V = setmetatable({}, {__mode = "v"})
+local gone = 0
+local function obj(i) local o = setmetatable({i = i}, {__gc = function() gone = gone + 1 end}) W[o] = i V[i] = o return o end
+-- Objects held only by values in higher registers during a call-free loop
+local function loop1(n) local a, b, c = obj(1), obj(2), obj(3) local s = 0 for i = 1, n do local t = {i, i} s = s + t[1] end local r = count(W) return r >= 3, V[1] == a, V[2] == b, V[3] == c, a.i, b.i, c.i end
+local function loop2(n) local a = obj(11) local i = 0 while i < n do local x = obj(12) i = i + 1 for j = 1, 40000 do local t = {j, i} end if V[12] ~= x or W[x] ~= 12 then return "lost" end end return V[11] == a, a.i end
+local function loop3(...) local s = 0 for i = 1, 600000 do local t = {i} s = s + #t end local a, b = ... return V[21] == a, V[22] == b, select("#", ...) end
+local function loop4() local up = obj(31) local f = function() return up end for i = 1, 600000 do local t = {i} end return V[31] == up, f() == up end
+local function loop5() local t = {} for i = 1, 200000 do t = {t.x, x = i, y = {i}} end return t.x, t.y[1] end
+print(loop1(600000)) print(loop2(20)) print(loop3(obj(21), obj(22), nil)) print(loop4()) print(loop5())
+local co = coroutine.wrap(function(...) local a = obj(41) print(loop1(600000)) coroutine.yield(a.i) for i = 1, 600000 do local t = {i} end return V[41] == a, (...) == V[42] end) print(co(obj(42), 1)) print(loop1(600000)) print(co())
+collectgarbage() collectgarbage() co = nil collectgarbage() collectgarbage() print(count(W), count(V), gone > 0)
+-- Collect while iterating weak tables
+local keep = {} for i = 1, 30 do keep[i] = {} end
+local function keyof(kind, i) if kind == "string" then return "k" .. i elseif kind == "long" then return string.rep("k", 50) .. i elseif kind == "int" then return i * 1000 elseif kind == "float" then return i + 0.5 elseif kind == "array" then return i elseif kind == "table" then return keep[i] else return i % 2 == 0 and keep[i] or "m" .. i end end
+for _, kind in ipairs{"string", "long", "int", "float", "array", "table", "mixed"} do
+  for _, mode in ipairs{"v", "kv"} do
+    local w = setmetatable({}, {__mode = mode}) for i = 1, 30 do w[keyof(kind, i)] = {i} end
+    local ok, err = pcall(function() local k, v, n = nil, nil, 0 repeat k, v = next(w, k) v = nil if k ~= nil then n = n + 1 collectgarbage() end until k == nil return n > 0 and n <= 30 end)
+    print(kind, mode, ok, err, count(w))
+    local w2 = setmetatable({}, {__mode = mode}) for i = 1, 30 do w2[keyof(kind, i)] = i % 3 == 0 and keep[i] or {i} end
+    local n = 0 for k, v in pairs(w2) do if n % 4 == 0 then collectgarbage() end if v == keep[1] then error() end n = n + 1 end collectgarbage() print(n >= 10, count(w2))
+    for i = 1, 30 do w2[keyof(kind, i)] = keep[i] end collectgarbage() print(count(w2), w2[keyof(kind, 7)] == keep[7], w2[keyof(kind, 30)] == keep[30])
+  end
+end
+-- Error object held by a dead coroutine
+do
+  local ws = setmetatable({}, {__mode = "k"})
+  local co = coroutine.create(function() local e = {"err"} ws[e] = 1 error(e) end)
+  local function run() local ok, e = coroutine.resume(co) print(ok, type(e), e[1]) end run()
+  collectgarbage() collectgarbage() local ok, e = coroutine.close(co) print(count(ws), ok, type(e), e and ws[e], e and e[1])
+  local c2 = coroutine.create(function() local x <close> = setmetatable({}, {__close = function(_, e) collectgarbage() collectgarbage() print("closing", e[1], ws[e]) coroutine.yield() end}) local e = {"err2"} ws[e] = 2 error(e) end)
+  local function r2() local ok, e = coroutine.resume(c2) print(ok, type(e)) end r2() collectgarbage() collectgarbage() print(count(ws)) r2() collectgarbage() collectgarbage()
+  print(coroutine.status(c2))
+end
+-- Error handlers, metamethod arguments, and intermediate values in sort/gsub
+do
+  local ws = setmetatable({}, {__mode = "k"})
+  local function new(i) local t = setmetatable({i}, {__lt = function(a, b) if a[1] % 9 == 0 then collectgarbage() end return a[1] < b[1] end, __add = function(a, b) collectgarbage() return a[1] + b[1] end, __index = function(t, k) collectgarbage() return k end}) ws[t] = i return t end
+  print(new(1) + new(2), new(3).foo, new(4) < new(5))
+  local t = {} for i = 1, 60 do t[i] = new(i * 37 % 61) end table.sort(t) local ok = true for i = 1, 60 do ok = ok and t[i][1] == i and ws[t[i]] == i end print(ok, #t)
+  print(xpcall(function() error(new(7)) end, function(e) collectgarbage() return ws[e] end))
+  print((("a b c"):gsub("%w", function(c) local o = new(c) collectgarbage() return ws[o] end)))
+  local u = table.pack(table.unpack({new(50), new(51), new(52)})) collectgarbage() print(ws[u[1]], ws[u[2]], ws[u[3]])
+end
+-- gc_during.out --
+true	true	true	true	1	2	3
+true	11
+true	true	3
+true	true
+200000	200000
+true	true	true	true	1	2	3
+41
+true	true	true	true	1	2	3
+true	true
+0	0	true
+string	v	true	true	0
+true	10
+30	true	true
+string	kv	true	true	0
+true	10
+30	true	true
+long	v	true	true	0
+true	10
+30	true	true
+long	kv	true	true	0
+true	10
+30	true	true
+int	v	true	true	0
+true	10
+30	true	true
+int	kv	true	true	0
+true	10
+30	true	true
+float	v	true	true	0
+true	10
+30	true	true
+float	kv	true	true	0
+true	10
+30	true	true
+array	v	true	true	0
+true	10
+30	true	true
+array	kv	true	true	0
+true	10
+30	true	true
+table	v	true	true	0
+true	10
+30	true	true
+table	kv	true	true	0
+true	10
+30	true	true
+mixed	v	true	true	0
+true	10
+30	true	true
+mixed	kv	true	true	0
+true	10
+30	true	true
+false	table	err
+1	false	table	1	err
+false	table
+2
+false	string
+dead
+3	foo	true
+true	60
+false	7
+a b c
+50	51	52
+-- gc_reach.lua --
+-- Reachability paths from roots: while reachable, neither __gc nor weak-table removal fires; once cut, __gc runs once and entries disappear.
+local weakv, weakk = setmetatable({}, {__mode = "v"}), setmetatable({}, {__mode = "k"})
+local finalized = {}
+local function obj(name)
+  local o = setmetatable({}, {__gc = function() finalized[name] = (finalized[name] or 0) + 1 end})
+  weakv[name] = o
+  weakk[o] = name
+  return o
+end
+local function count(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
+local function check(name, cut)
+  collectgarbage() collectgarbage()
+  local a, b = finalized[name], weakv[name] ~= nil
+  local k = 0 for _, v in pairs(weakk) do if v == name then k = k + 1 end end
+  cut()
+  collectgarbage() collectgarbage()
+  local k2 = 0 for _, v in pairs(weakk) do if v == name then k2 = k2 + 1 end end
+  print(name, a, b, k, "->", finalized[name], weakv[name] ~= nil, k2)
+end
+local R -- root of reachability path
+local function cut() R = nil end
+local function path(name, make) (function() R = make(obj(name)) end)() check(name, cut) end
+path("array", function(o) return {1, 2, o} end)
+path("array long", function(o) local t = {} for i = 1, 100 do t[i] = i end t[77] = o return t end)
+path("field", function(o) return {x = o} end)
+path("key", function(o) return {[o] = 1} end)
+path("meta", function(o) return setmetatable({}, {x = o}) end)
+path("meta of meta", function(o) return setmetatable({}, setmetatable({}, {o})) end)
+path("upvalue", function(o) return function() return o end end)
+path("upvalue nested", function(o) return function() return function() return o end end end)
+path("shared upvalue", function(o) local p = {o} return {function() return p end, function() p = nil end} end)
+path("coroutine body", function(o) return coroutine.create(function() return o end) end)
+path("coroutine local", function(o) local c = coroutine.create(function() local x = o o = nil coroutine.yield() return x end) coroutine.resume(c) return c end)
+path("coroutine argument", function(o) local c = coroutine.create(function(...) coroutine.yield() return ... end) coroutine.resume(c, 1, o) return c end)
+path("coroutine deep", function(o) local c = coroutine.create(function() local function f(n) local x = n == 0 and o or nil if n == 0 then o = nil coroutine.yield() return x end return (f(n - 1)) end return f(30) end) coroutine.resume(c) return c end)
+path("coroutine tbc", function(o) local c = coroutine.create(function() local x <close> = setmetatable({o}, {__close = function() end}) o = nil coroutine.yield() end) coroutine.resume(c) return c end)
+path("coroutine in pcall", function(o) local c = coroutine.create(function() pcall(function(p) coroutine.yield() return p end, o) end) coroutine.resume(c) return c end)
+path("wrap", function(o) local f = coroutine.wrap(function() local x = o o = nil coroutine.yield() return x end) f() return f end)
+path("gmatch", function(o) return {string.gmatch("abc", "."), o} end)
+path("error value", function(o) local _, e = pcall(error, o) return e end)
+path("weak key alive", function(o) local k = {} return {k, setmetatable({[k] = o}, {__mode = "k"})} end)
+path("weak key chain", function(o) local a, b, c = {}, {}, {} local e = {__mode = "k"} return {setmetatable({[c] = o}, e), setmetatable({[b] = c}, e), setmetatable({[a] = b}, e), a} end)
+path("weak key chain 2", function(o) local a, b, c = {}, {}, {} local e = {__mode = "k"} return {a, setmetatable({[a] = b}, e), setmetatable({[b] = c}, e), setmetatable({[c] = o}, e)} end)
+path("weak key same table", function(o) local a, b, c = {}, {}, {} return {a, setmetatable({[c] = o, [b] = c, [a] = b}, {__mode = "k"})} end)
+path("weak key array part", function(o) return setmetatable({o}, {__mode = "k"}) end)
+path("weak key string", function(o) return setmetatable({x = o}, {__mode = "k"}) end)
+path("weak key function", function(o) return {print, setmetatable({[print] = o}, {__mode = "k"})} end)
+path("weak key cfunction", function(o) local w = coroutine.wrap(print) return {w, setmetatable({[w] = o}, {__mode = "k"})} end)
+path("weak value key", function(o) return setmetatable({[o] = 1}, {__mode = "v"}) end)
+path("cycle", function(o) o.me = o return {o} end)
+path("cycle 2", function(o) local p = {o} o.p = p return p end)
+path("hook", function(o) debug.sethook(function() return o end, "c", 1000000) return 1 end)
+debug.sethook() collectgarbage() collectgarbage() print("hook", finalized.hook)
+do -- objects only in weak tables are collected immediately
+  local w = setmetatable({}, {__mode = "v"}) for i = 1, 20 do w[i] = {} w["k" .. i] = {} end w[21] = "s" w[22] = 5 w[23] = print
+  local k = setmetatable({}, {__mode = "k"}) for i = 1, 20 do k[{}] = i end k.a = {} k[1] = {}
+  local kv = setmetatable({}, {__mode = "kv"}) for i = 1, 20 do kv[{}] = i kv[i] = {} end kv.a = "x" kv[print] = 1 kv.b = print
+  local self = setmetatable({}, {__mode = "k"}) for i = 1, 20 do local t = {} self[t] = t end -- key reachable only from its own value
+  collectgarbage()
+  print(count(w), count(k), count(kv), count(self), w[21], w[22], w[23] == print, kv[print], kv.b == print)
+end
+do -- objects reachable from a finalizing object remain visible during __gc; resurrected objects are not finalized again
+  local log, keep = {}, nil
+  local inner = setmetatable({n = "inner"}, {__gc = function(o) log[#log + 1] = o.n end})
+  local outer = setmetatable({n = "outer", i = inner}, {__gc = function(o) log[#log + 1] = o.n .. o.i.n keep = o end})
+  local wv, wk = setmetatable({outer, inner}, {__mode = "v"}), setmetatable({[outer] = 1, [inner] = 2}, {__mode = "k"})
+  inner, outer = nil, nil
+  collectgarbage()
+  print(table.concat(log, " "), keep and keep.i.n, wv[1], wv[2], count(wk))
+  keep = nil collectgarbage() print(table.concat(log, " "), count(wk))
+end
+do -- automatic GC does not run while stopped; resumes on restart
+  local n = 0
+  local mt = {__gc = function() n = n + 1 end}
+  collectgarbage() collectgarbage("stop")
+  for i = 1, 100 do setmetatable({}, mt) end
+  local s for i = 1, 300 do s = string.rep("x", 100000) .. i end
+  print("stop", n, collectgarbage("isrunning"))
+  collectgarbage("restart")
+  for i = 1, 100000 do s = string.rep("x", 100000) .. i if n >= 100 then break end end
+  print("restart", n >= 100, collectgarbage("isrunning"))
+end
+do -- collectgarbage inside __gc is a no-op and does not nest
+  local depth, max, n = 0, 0, 0
+  local mt = {__gc = function() depth = depth + 1 max = math.max(max, depth) collectgarbage() n = n + 1 depth = depth - 1 end}
+  for i = 1, 10 do setmetatable({}, mt) end
+  collectgarbage() collectgarbage()
+  print("nested", n, max)
+end
+do -- caller frame locals, varargs, and intermediate expression values
+  local function deep(n, ...) local x = obj("frame" .. n) if n > 0 then deep(n - 1, obj("arg" .. n), n) else collectgarbage() collectgarbage() print("frames", finalized.frame0, finalized.frame1, finalized.frame5, finalized.arg1, finalized.arg5) end return x, ... end
+  deep(5)
+  print("mid", #{obj "e1", (function() collectgarbage() collectgarbage() return finalized.e1 end)()})
+  collectgarbage() collectgarbage()
+  print("after", finalized.frame0, finalized.frame5, finalized.arg1, finalized.arg5, finalized.e1)
+end
+print(collectgarbage("step", 0) ~= nil, type(collectgarbage("count")))
+setmetatable({}, {__gc = function() print "at exit" end})
+local last = setmetatable({}, {__gc = function() print "at exit 2" end})
+-- gc_reach.out --
+array	nil	true	1	->	1	false	0
+array long	nil	true	1	->	1	false	0
+field	nil	true	1	->	1	false	0
+key	nil	true	1	->	1	false	0
+meta	nil	true	1	->	1	false	0
+meta of meta	nil	true	1	->	1	false	0
+upvalue	nil	true	1	->	1	false	0
+upvalue nested	nil	true	1	->	1	false	0
+shared upvalue	nil	true	1	->	1	false	0
+coroutine body	nil	true	1	->	1	false	0
+coroutine local	nil	true	1	->	1	false	0
+coroutine argument	nil	true	1	->	1	false	0
+coroutine deep	nil	true	1	->	1	false	0
+coroutine tbc	nil	true	1	->	1	false	0
+coroutine in pcall	nil	true	1	->	1	false	0
+wrap	nil	true	1	->	1	false	0
+gmatch	nil	true	1	->	1	false	0
+error value	nil	true	1	->	1	false	0
+weak key alive	nil	true	1	->	1	false	0
+weak key chain	nil	true	1	->	1	false	0
+weak key chain 2	nil	true	1	->	1	false	0
+weak key same table	nil	true	1	->	1	false	0
+weak key array part	nil	true	1	->	1	false	0
+weak key string	nil	true	1	->	1	false	0
+weak key function	nil	true	1	->	1	false	0
+weak key cfunction	nil	true	1	->	1	false	0
+weak value key	nil	true	1	->	1	false	0
+cycle	nil	true	1	->	1	false	0
+cycle 2	nil	true	1	->	1	false	0
+hook	nil	true	1	->	nil	true	1
+hook	1
+3	2	3	0	s	5	true	1	true
+outerinner inner	inner	nil	nil	2
+outerinner inner	0
+stop	0	false
+restart	true	true
+nested	10	1
+frames	nil	nil	nil	nil	nil
+mid	1
+after	1	1	1	1	1
+true	number
+at exit 2
+at exit
+-- gc_reregister_pending.lua --
+-- b's __gc calls setmetatable again on a, which is already queued for __gc in the same GC cycle.
+-- In reference Lua, a is still pending finalization so it is not re-registered and a's __gc runs only once.
+local mt
+mt = {__gc = function(o) io.write(o.n, " ") if o.other then setmetatable(o.other, mt) end end}
+do local a = setmetatable({n = "a"}, mt) local b = setmetatable({n = "b", other = a}, mt) end
+local function scrub(n) local a, b, c, d, e = nil if n > 0 then scrub(n - 1) end return a end
+scrub(8)
+collectgarbage()
+io.write("| ") collectgarbage() io.write("| ") collectgarbage()
+io.write("end\n")
+-- gc_reregister_pending.out --
+b a | | end
+-- gc_resurrect_order.lua --
+local out={} local function F(n) return setmetatable({},{__gc=function() out[#out+1]=n end}) end do local a,b=F"a",F"b" a.o=b end collectgarbage() collectgarbage() table.sort(out) print(table.concat(out,",")) local mt={} local o=setmetatable({},mt) mt.__gc=function() out[#out+1]="late" end o=nil collectgarbage() print(#out) local cache=setmetatable({},{__mode="kv"}) for i=1,50 do cache[i]={} end cache.keep=out collectgarbage() local n=0 for _ in pairs(cache) do n=n+1 end print(n,cache.keep==out)
+-- gc_resurrect_order.out --
+a,b
+2
+1	true
+-- gc_shared_meta.lua --
+-- Objects reachable from shared type metatables, userdata, and the registry stay alive; new __gc registered during exit __gc does not run.
+local depth = 0
+local function mk(n) return setmetatable({}, {__gc = function() depth = depth + 1 print("gc", n, depth) if depth < 20 then mk(n + 100) end collectgarbage() end}) end
+KEEP = {mk(1), mk(2), mk(3)}
+-- Objects reachable from userdata values
+local w = setmetatable({}, {__mode = "v"})
+do local f = io.tmpfile() local m = {__index = {x = {}}, extra = {}} w[1] = m w[2] = m.extra w[3] = m.__index.x debug.setmetatable(f, m) KEEPF = f end
+collectgarbage() collectgarbage() print(w[1] ~= nil, w[2] ~= nil, w[3] ~= nil) print(debug.getmetatable(KEEPF) == w[1])
+do local u = {} w[4] = u debug.setuservalue(KEEPF, u, 1) end collectgarbage() print(debug.getuservalue(KEEPF, 1) == w[4])
+debug.setmetatable(KEEPF, nil) KEEPF = nil collectgarbage() collectgarbage() print(w[1], w[2], w[3], w[4])
+-- Objects reachable from shared metatables of numbers, strings, functions, etc.
+for i, v in ipairs{1, true, print, coroutine.create(print), "s"} do local m = {__name = "n", extra = {}} w[i + 10] = m w[i + 20] = m.extra local old = debug.getmetatable(v) debug.setmetatable(v, m) m = nil collectgarbage() collectgarbage() print(i, w[i + 10] ~= nil, w[i + 20] ~= nil, debug.getmetatable(v) == w[i + 10]) debug.setmetatable(v, old) collectgarbage() collectgarbage() print(i, w[i + 10], w[i + 20]) end
+debug.getregistry().zz = {} w[30] = debug.getregistry().zz collectgarbage() print(w[30] ~= nil) debug.getregistry().zz = nil collectgarbage() collectgarbage() print(w[30])
+-- gc_shared_meta.out --
+true	true	true
+true
+true
+nil	nil	nil	nil
+1	true	true	true
+1	nil	nil
+2	true	true	true
+2	nil	nil
+3	true	true	true
+3	nil	nil
+4	true	true	true
+4	nil	nil
+5	true	true	true
+5	nil	nil
+true
+nil
+gc	3	1
+gc	2	2
+gc	1	3
+-- gc_values.lua --
+print(type(collectgarbage("count")),collectgarbage(),collectgarbage("collect"),collectgarbage("isrunning"),collectgarbage("stop"),collectgarbage("isrunning"),collectgarbage("restart"),collectgarbage("isrunning"))
+local n=0 do for i=1,10 do setmetatable({},{__gc=function() n=n+1 end}) end end collectgarbage() print(n) local w=setmetatable({},{__mode="v"}) w[1]={} w[2]="s" w[3]=5 collectgarbage() print(w[1],w[2],w[3]) local k=setmetatable({},{__mode="k"}) k[{}]=1 local key={} k[key]=2 collectgarbage() local c=0 for _ in pairs(k) do c=c+1 end print(c,k[key]) local e=setmetatable({},{__mode="k"}) do local a={} e[a]={a} end collectgarbage() print(next(e)) local res do local o=setmetatable({v=1},{__gc=function(o) res=o end}) end collectgarbage() print(res and res.v) local ord={} do local mt={__gc=function(o) ord[#ord+1]=o.i end} for i=1,3 do setmetatable({i=i},mt) end end collectgarbage() print(table.concat(ord,","))
+-- gc_values.out --
+number	0	0	true	0	false	0	true
+10
+nil	s	5
+1	2
+nil
+1
+3,2,1
+-- gc_warning_nul.lua --
+-- Warning emitted for an error in __gc is truncated before \0
+warn("@on")
+setmetatable({}, { __gc = function() error("before\0after", 0) end })
+collectgarbage()
+collectgarbage()
+print("done")
+-- gc_warning_nul.out --
+done
+-- gc_warning_nul.err --
+Lua warning: error in __gc (before)

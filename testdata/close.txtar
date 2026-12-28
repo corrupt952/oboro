@@ -1,0 +1,527 @@
+-- c1.lua --
+local function C(f) return setmetatable({},{__close=f or function() end}) end
+local function try(name,mk)
+  for _,v in ipairs{"nil","num","tab"} do
+    local function brk(x) if v=="nil" then setmetatable(x,nil) elseif v=="num" then getmetatable(x).__close=42 else getmetatable(x).__close={} end end
+    print(name,v,pcall(mk,brk))
+  end
+end
+try("block",function(b) do local a<close> =C(); b(a) end return 1 end)
+try("ret",function(b) local a<close> =C(); b(a) return 1 end)
+try("err",function(b) local a<close> =C(); b(a) error("E",0) end)
+try("err2",function(b) local z<close> =C(function(_,e) print("z",e) end) local a<close> =C(); b(a) error("E",0) end)
+try("xp",function(b) return xpcall(function() local a<close> =C(); b(a) error("E",0) end,function(m) return "H"..tostring(m) end) end)
+try("for",function(b) local a=C(); for i in function(_,i) b(a) return nil end,nil,nil,a do end end)
+try("resume",function(b) local co=coroutine.create(function() local a<close> =C(); b(a) error("E",0) end)
+ local r={coroutine.resume(co)} print(r[1],r[2],coroutine.status(co)) print(coroutine.close(co)) print(coroutine.close(co)) return coroutine.status(co) end)
+try("wrap",function(b) local w=coroutine.wrap(function() local a<close> =C(); b(a) error("E",0) end) w() end)
+try("wrap2",function(b) local w=coroutine.wrap(function() local a<close> =C(); b(a) return 7 end) return w() end)
+try("nest",function(b) local x,y,z local co=coroutine.create(function() x=C(function(_,e) print("x",e) error("X",0) end) y=C() z=C(function(_,e) print("z",e) end)
+  local p<close> =x local q<close> =y local r<close> =z coroutine.yield() end)
+ coroutine.resume(co) b(y) 
+ local out=coroutine.create(function() print(coroutine.close(co)) print(coroutine.status(co),coroutine.isyieldable()) coroutine.yield("y") return "end" end)
+ print(coroutine.resume(out)) print(coroutine.resume(out)) print(coroutine.status(out)) print(coroutine.running()==coroutine.running()) end)
+for i=1,300 do local x local co=coroutine.create(function() local a<close> =C() x=a coroutine.yield() end) coroutine.resume(co) setmetatable(x,nil) assert(not coroutine.close(co)) end
+print(coroutine.isyieldable(), coroutine.wrap(function() coroutine.yield(3) end)())
+-- c1.want --
+block	nil	false	c1.lua:8: attempt to call a nil value (metamethod 'close')
+block	num	false	c1.lua:8: attempt to call a number value (metamethod 'close')
+block	tab	false	c1.lua:8: attempt to call a table value (metamethod 'close')
+ret	nil	false	c1.lua:9: attempt to call a nil value (metamethod 'close')
+ret	num	false	c1.lua:9: attempt to call a number value (metamethod 'close')
+ret	tab	false	c1.lua:9: attempt to call a table value (metamethod 'close')
+err	nil	false	attempt to call a nil value
+err	num	false	attempt to call a number value
+err	tab	false	attempt to call a table value
+z	attempt to call a nil value
+err2	nil	false	attempt to call a nil value
+z	attempt to call a number value
+err2	num	false	attempt to call a number value
+z	attempt to call a table value
+err2	tab	false	attempt to call a table value
+xp	nil	true	false	Hattempt to call a nil value
+xp	num	true	false	Hattempt to call a number value
+xp	tab	true	false	Hattempt to call a table value
+for	nil	false	c1.lua:13: attempt to call a nil value (metamethod 'close')
+for	num	false	c1.lua:13: attempt to call a number value (metamethod 'close')
+for	tab	false	c1.lua:13: attempt to call a table value (metamethod 'close')
+false	E	dead
+false	attempt to call a nil value
+true
+resume	nil	true	dead
+false	E	dead
+false	attempt to call a number value
+true
+resume	num	true	dead
+false	E	dead
+false	attempt to call a table value
+true
+resume	tab	true	dead
+wrap	nil	false	c1.lua:16: attempt to call a nil value
+wrap	num	false	c1.lua:16: attempt to call a number value
+wrap	tab	false	c1.lua:16: attempt to call a table value
+wrap2	nil	false	c1.lua:17: c1.lua:17: attempt to call a nil value (metamethod 'close')
+wrap2	num	false	c1.lua:17: c1.lua:17: attempt to call a number value (metamethod 'close')
+wrap2	tab	false	c1.lua:17: c1.lua:17: attempt to call a table value (metamethod 'close')
+z	nil
+x	attempt to call a nil value
+false	X
+dead	true
+true	y
+true	end
+dead
+true
+nest	nil	true
+z	nil
+x	attempt to call a number value
+false	X
+dead	true
+true	y
+true	end
+dead
+true
+nest	num	true
+z	nil
+x	attempt to call a table value
+false	X
+dead	true
+true	y
+true	end
+dead
+true
+nest	tab	true
+false	3
+-- c2.lua --
+local function T(f) return setmetatable({},{__close=f}) end
+local function f1(v) local t<close> =T(function() v=99 end) return v end print(f1(5))
+local function f2(v) local t<close> =T(function() v=99 end) return (v) end print(f2(5))
+local function f3(v,w) local t<close> =T(function() v=99 w=98 end) return v,w end print(f3(5,6))
+local function f4(v,...) local t<close> =T(function() v=99 end) return v,... end print(f4(5,6,7))
+local function f5(v) do local t<close> =T(function() v=99 end) return v end end print(f5(5))
+local function f6(v) for i in function() return 1 end,nil,nil,T(function() v=99 end) do return v end end print(f6(5))
+local function f7(v) for i in function() return 1 end,nil,nil,T(function() v=99 end) do for j=1,2 do return v end end end print(f7(5))
+local function f8(v) local t<close> =T(function() v=99 coroutine.yield(v) end) return v end
+local w=coroutine.wrap(f8) print(w(5)) print(w())
+local function f9(v) local t<close> =T(function() v=99 end) local u<close> =T(function() v=98 end) return v end print(f9(5))
+local function g(v) local t<close> =T(function() v=99 end) return function() return v end end print(g(5)())
+local function h(v) local t<close> =T(function() v=99 end) return v+1 end print(h(5))
+local function k() local t<close> =T(function() end) return t end print(type(k()))
+local function l(v) local c=function() v=v+1 return v end return v,c end print((l(5)))
+debug.sethook(function() end,"crl") print(f1(5),f6(5)) debug.sethook()
+local function m(v) local t<close> =T(function() v=99 end) if v then return v end return nil end print(m(5),m(false))
+-- c2.want --
+5
+5
+5	6
+5	6	7
+5
+5
+5
+99
+5
+5
+99
+6
+table
+5
+5	5
+5	nil
+-- c3.lua --
+local function s(...) print((select('#',...)),...) end
+s(xpcall(error,error))
+s(xpcall(error,error,"a"))
+s(xpcall(function() error("x",0) end,function(m) error(m,0) end))
+s(xpcall(function() error("x",0) end,function(m) error(m) end))
+s(xpcall(function() error("x",0) end,function(m) error({}) end))
+s(xpcall(function() error("x",0) end,function(m) local x=nil; x() end))
+s(xpcall(function() error("x",0) end,function(m) return m..nil end))
+s(xpcall(function() error("x",0) end,function(m) if m=="C stack overflow" then return "got" end error(m,0) end))
+local n=0 s(xpcall(function() error("x",0) end,function(m) n=n+1 if n<5 then error(m..n,0) end return m end))
+n=0 local seen,last=0 s(xpcall(function() error("x",0) end,function(m) n=n+1 if m~=last then seen=seen+1 last=m end error(m,0) end)) print(seen)
+n=0 s(xpcall(function() error("x",0) end,function(m) n=n+1 if n>400 then return "late" end error(n,0) end))
+s(xpcall(function() local a=nil+1 end,function(m) error(m,0) end))
+s(pcall(xpcall,function() error("x",0) end,function(m) error(m,0) end))
+s(coroutine.wrap(function() return xpcall(function() error("x",0) end,function(m) error(m,0) end) end)())
+s(xpcall(function() error("x",0) end,function(m) return pcall(error,m) end))
+s(xpcall(function() error("x",0) end,function(m) return select(2,xpcall(error,function(q) error(q,0) end,m)) end))
+local function r() return 1+r() end
+s(xpcall(r,function(m) error(m,0) end))
+s(xpcall(r,function(m) return #m>0 end))
+s(xpcall(r,function(m) return r() end))
+s(xpcall(function() error("x",0) end,r))
+s(pcall(error,"alive"))
+-- c3.want --
+2	false	error in error handling
+2	false	error in error handling
+2	false	error in error handling
+2	false	error in error handling
+2	false	error in error handling
+2	false	error in error handling
+2	false	error in error handling
+2	false	got
+2	false	x1234
+2	false	error in error handling
+2
+2	false	error in error handling
+2	false	error in error handling
+3	true	false	error in error handling
+2	false	error in error handling
+2	false	false
+2	false	error in error handling
+2	false	error in error handling
+2	false	true
+2	false	error in error handling
+2	false	error in error handling
+2	false	alive
+-- close_nested_xpcall.lua --
+local function T(n,f) return setmetatable({},{__close=function(_,e) print("close",n,e) if f then f(e) end end}) end
+local function H(n) return function(m) print("H"..n,m, coroutine.running()~=nil and select(2,coroutine.running()), coroutine.isyieldable()) return "h"..n.."("..tostring(m)..")" end end
+local function go(f) local co=coroutine.create(f) print("resume",coroutine.resume(co)) print("close",coroutine.close(co)) print(coroutine.status(co)) print("again",coroutine.close(co)) end
+local Y=coroutine.yield
+do
+go(function() xpcall(function() local a<close> =T("a",function() error("ce",0) end) Y(1) end,H(1)) end)
+end
+do
+go(function() xpcall(function() local a<close> =T("a",function() error("A",0) end) xpcall(function() local b<close> =T("b",function() error("B",0) end) Y(1) end,H(2)) end,H(1)) end)
+end
+do
+go(function() xpcall(function() local a<close> =T("a",function() error("A",0) end) pcall(function() local b<close> =T("b",function() error("B",0) end) Y(1) end) end,H(1)) end)
+end
+do
+go(function() pcall(function() local a<close> =T("a",function() error("A",0) end) xpcall(function() local b<close> =T("b",function() error("B",0) end) Y(1) end,H(1)) end) end)
+end
+do
+-- tbc outside xpcall
+go(function() local z<close> =T("z",function() error("Z",0) end) xpcall(function() local b<close> =T("b",function() error("B",0) end) Y(1) end,H(1)) end)
+end
+do
+go(function() local z<close> =T("z",function() error("Z",0) end) xpcall(function() Y(1) end,H(1)) end)
+end
+do
+-- finished xpcall
+go(function() xpcall(error,H(1),"q") local z<close> =T("z",function() error("Z",0) end) Y(1) end)
+end
+do
+-- failing handler
+go(function() xpcall(function() local a<close> =T("a",function() error("ce",0) end) Y(1) end,function(m) error("hh",0) end) end)
+end
+do
+-- inner pcall/xpcall in __close
+go(function() xpcall(function() local a<close> =T("a",function() print(pcall(error,"p")) print(xpcall(error,H("in"),"q")) error("A",0) end) Y(1) end,H(1)) end)
+end
+do
+-- runtime error, traceback
+go(function() xpcall(function() local a<close> =T("a",function() local x x.y=1 end) Y(1) end,debug.traceback) end)
+end
+do
+-- non-callable close
+go(function() xpcall(function() local mt={__close=function() end} local a<close> =setmetatable({},mt) mt.__close=nil Y(1) end,H(1)) end)
+go(function() local mt={__close=function() end} local a<close> =setmetatable({},mt) mt.__close=3 Y(1) end)
+end
+do
+-- nil and table error values, handler returning nil
+go(function() xpcall(function() local z<close> =T("z") local a<close> =T("a",function() error(nil) end) Y(1) end,function(m) print("h",m) return nil end) end)
+go(function() xpcall(function() local z<close> =T("z") local a<close> =T("a",function() error(setmetatable({},{__tostring=function() return "obj" end})) end) Y(1) end,function(m) print("h",type(m)) return 5 end) end)
+end
+-- close_nested_xpcall.want --
+resume	true	1
+close	a	nil
+close	false	ce
+dead
+again	true
+resume	true	1
+close	b	nil
+close	a	B
+close	false	A
+dead
+again	true
+resume	true	1
+close	b	nil
+close	a	B
+close	false	A
+dead
+again	true
+resume	true	1
+close	b	nil
+close	a	B
+close	false	A
+dead
+again	true
+resume	true	1
+close	b	nil
+close	z	B
+close	false	Z
+dead
+again	true
+resume	true	1
+close	z	nil
+close	false	Z
+dead
+again	true
+H1	q	false	false
+resume	true	1
+close	z	nil
+close	false	Z
+dead
+again	true
+resume	true	1
+close	a	nil
+close	false	ce
+dead
+again	true
+resume	true	1
+close	a	nil
+false	p
+Hin	q	false	false
+false	hin(q)
+close	false	A
+dead
+again	true
+resume	true	1
+close	a	nil
+close	false	close_nested_xpcall.lua:38: attempt to index a nil value (local 'x')
+dead
+again	true
+resume	true	1
+close	false	attempt to call a nil value
+dead
+again	true
+resume	true	1
+close	false	attempt to call a number value
+dead
+again	true
+resume	true	1
+close	a	nil
+close	z	<no error object>
+close	false	<no error object>
+dead
+again	true
+resume	true	1
+close	a	nil
+close	z	obj
+close	false	obj
+dead
+again	true
+-- close_nometa_silent_exit.lua --
+local x
+local co=coroutine.create(function()
+  local a<close> =setmetatable({},{__close=function() print"a closed" end})
+  local b<close> =setmetatable({},{__close=function() end}); x=b
+  coroutine.yield(5) end)
+coroutine.resume(co)
+setmetatable(x,nil)
+print("before")
+print(pcall(coroutine.close,co))
+print("after", coroutine.status(co))
+print(pcall(error,"still ok?"))
+-- close_nometa_silent_exit.want --
+before
+a closed
+true	false	attempt to call a nil value
+after	dead
+false	still ok?
+-- close_wrap_nested.lua --
+local function T(n,f) return setmetatable({},{__close=function(_,e) print("close",n,e) if f then f(e) end end}) end
+local function H(n) return function(m) print("H"..n,m, coroutine.running()~=nil and select(2,coroutine.running()), coroutine.isyieldable()) return "h"..n.."("..tostring(m)..")" end end
+local function go(f) local co=coroutine.create(f) print("resume",coroutine.resume(co)) print("close",coroutine.close(co)) print(coroutine.status(co)) print("again",coroutine.close(co)) end
+local Y=coroutine.yield
+do
+-- wrap error cleanup
+local f=coroutine.wrap(function() local z<close> =T("z",function(e) error("Z",0) end) xpcall(function() Y(1) end,H(1)) error("body",0) end)
+print(pcall(f)) print(pcall(f)) print(pcall(f))
+end
+do
+-- wrap: xpcall error in close during wrap
+local f=coroutine.wrap(function() local z<close> =T("z",function(e) error("Z",0) end) local y<close> =T("y",function() error("Y",0) end) print("xp",xpcall(function() local a<close> =T("a",function() error("A",0) end) Y(1) error("in",0) end,H(1))) error("body",0) end)
+print(pcall(f)) print(pcall(f)) print(pcall(f))
+end
+do
+-- close called inside main xpcall
+print(xpcall(function() go(function() local a<close> =T("a",function() error("A",0) end) Y(1) end) error("m",0) end,H("main")))
+end
+do
+-- resumed dead: error in body
+local co=coroutine.create(function() local z<close> =T("z",function(e) error("Z",0) end) xpcall(function() Y(1) end,H(1)) xpcall(function() Y(2) end,H(2)) error("body",0) end)
+print(coroutine.resume(co)) print(coroutine.resume(co)) print(coroutine.resume(co)) print(coroutine.close(co)) print(coroutine.close(co))
+end
+do
+-- yield within close
+go(function() xpcall(function() local a<close> =T("a",function() Y(9) end) Y(1) end,H(1)) end)
+go(function() xpcall(function() local a<close> =T("a",function() print(xpcall(Y,H(2),9)) end) Y(1) end,H(1)) end)
+end
+do
+-- handler yields; triple
+go(function() xpcall(function() local a<close> =T("a",function() error("A",0) end) Y(1) end,function(m) print("h",m) Y(3) end) end)
+go(function() xpcall(function() xpcall(function() local a<close> =T("a",function() error("A",0) end) xpcall(function() xpcall(function() local b<close> =T("b",function() error("B",0) end) Y(1) end,H(4)) end,H(3)) end,H(2)) end,H(1)) end)
+end
+do
+-- in yield inside __close when normal exit of xpcall
+go(function() xpcall(function() local z<close> =T("z",function() error("Z",0) end) local a<close> =T("a",function() Y("in close") error("A",0) end) end,H(1)) end)
+go(function() xpcall(function() local z<close> =T("z",function() error("Z",0) end) local a<close> =T("a",function() Y("in close") error("A",0) end) error("b",0) end,H(1)) end)
+end
+do
+-- sethook + close; load error in close
+go(function() xpcall(function() local a<close> =T("a",function() print(load(function() error("L",0) end)) end) Y(1) end,H(1)) end)
+end
+do
+-- resume of failed co then close w/ xpcall outer stack
+local co=coroutine.create(function() local z<close> =T("z",function(e) error("Z",0) end) pcall(function() Y(1) end) xpcall(function() Y(2) end,H(2)) local t=setmetatable({},{__index=function() error("ix",0) end}) return t.x end)
+print(coroutine.resume(co)) print(coroutine.resume(co)) print(coroutine.resume(co)) print(coroutine.close(co))
+-- pcall finished inside xpcall, then yield
+go(function() xpcall(function() pcall(error) local a<close> =T("a",function() error("A",0) end) Y(1) end,H(1)) end)
+end
+do
+-- close from another coroutine, nested
+print(coroutine.wrap(function() return xpcall(function() go(function() xpcall(function() local a<close> =T("a",function() error("A",0) end) local b<close> =T("b",function() error("B",0) end) Y(1) end,H("i")) end) end,H("o")) end)())
+end
+-- close_wrap_nested.want --
+true	1
+close	z	body
+false	Z
+false	cannot resume dead coroutine
+true	1
+H1	in	false	false
+close	a	h1(in)
+H1	A	false	false
+xp	false	h1(A)
+close	y	body
+close	z	Y
+false	Z
+false	cannot resume dead coroutine
+resume	true	1
+close	a	nil
+close	false	A
+dead
+again	true
+Hmain	m	true	false
+false	hmain(m)
+true	1
+true	2
+false	body
+close	z	body
+false	Z
+true
+resume	true	1
+close	a	nil
+close	false	attempt to yield across a C-call boundary
+dead
+again	true
+resume	true	1
+close	a	nil
+H2	attempt to yield across a C-call boundary	false	false
+false	h2(attempt to yield across a C-call boundary)
+close	true
+dead
+again	true
+resume	true	1
+close	a	nil
+close	false	A
+dead
+again	true
+resume	true	1
+close	b	nil
+close	a	B
+close	false	A
+dead
+again	true
+close	a	nil
+resume	true	in close
+close	z	nil
+close	false	Z
+dead
+again	true
+H1	b	false	false
+close	a	h1(b)
+resume	true	in close
+close	z	nil
+close	false	Z
+dead
+again	true
+resume	true	1
+close	a	nil
+nil	L
+close	true
+dead
+again	true
+true	1
+true	2
+false	ix
+close	z	ix
+false	Z
+resume	true	1
+close	a	nil
+close	false	A
+dead
+again	true
+resume	true	1
+close	b	nil
+close	a	B
+close	false	A
+dead
+again	true
+true
+-- close_xpcall_handler.lua --
+-- PUC-Rio Lua 5.5 does not call the xpcall message handler when closing a coroutine yielded inside xpcall
+local co=coroutine.create(function() xpcall(function() local a<close> =setmetatable({},{__close=function() error("ce",0) end}) coroutine.yield(1) end,function(m) print("handler",m) return m end) end)
+coroutine.resume(co) print(coroutine.close(co))
+-- close_xpcall_handler.want --
+false	ce
+-- handler_error_traceback.lua --
+-- A message handler invoked for an error inside a handler can still see the previous handler's frame
+print(coroutine.wrap(function() return xpcall(error,function(m) if m=="a" then error("b",0) end return debug.traceback(m) end,"a") end)())
+-- handler_error_traceback.want --
+false	b
+stack traceback:
+	handler_error_traceback.lua:2: in function <handler_error_traceback.lua:2>
+	[C]: in global 'error'
+	handler_error_traceback.lua:2: in function <handler_error_traceback.lua:2>
+	[C]: in function 'error'
+	[C]: in global 'xpcall'
+	handler_error_traceback.lua:2: in function <handler_error_traceback.lua:2>
+-- handler_leaves_tbc.lua --
+local n=0 print(xpcall(error,function(m) n=n+1 if n<5 then local a<close> =setmetatable({},{__close=function(_,e) print("c",e) end}) error(n) end return "fin" end,"a"))
+n=0 print(xpcall(error,function(m) n=n+1 if n<9 then local k=n local a<close> =setmetatable({},{__close=function(_,e) print("c",k,e) error("x"..k,0) end}) error(n) end return "fin"..tostring(m) end,"a"))
+print(coroutine.wrap(function() n=0 return xpcall(error,function(m) n=n+1 if n<4 then local k=n local a<close> =setmetatable({},{__close=function(_,e) coroutine.yield(k) print("c",k,e) end}) error(n) end return "fin"..tostring(m) end,"a") end)())
+-- handler_leaves_tbc.want --
+c	fin
+c	fin
+c	fin
+c	fin
+false	fin
+c	8	fin8
+c	7	finx8
+c	6	finx7
+c	5	finx6
+c	4	finx5
+c	3	finx4
+c	2	finx3
+c	1	finx2
+false	finx1
+3
+-- return_before_close.lua --
+-- Return values are evaluated before running __close (reference Lua: 5, not 99)
+local function f()
+  local v=5
+  local t<close> =setmetatable({},{__close=function() v=99 end})
+  return v
+end
+print(f())
+-- return_before_close.want --
+5
+-- wrap_nometa_silent_exit.lua --
+-- Unwinding <close> on error in coroutine.wrap when __close was removed must raise an error instead of silently exiting with code 0
+local z
+local w=coroutine.wrap(function()
+  local a<close> =setmetatable({},{__close=function() end}); z=a
+  coroutine.yield(1); error("E",0) end)
+w() setmetatable(z,nil)
+print(pcall(w))
+print("reached")
+-- wrap_nometa_silent_exit.want --
+false	attempt to call a nil value
+reached
+-- xpcall_failing_handler.lua --
+-- Infinitely failing xpcall handler must return "error in error handling"
+print(xpcall(function() error("x",0) end,function(m) error(m,0) end))
+-- xpcall_failing_handler.want --
+false	error in error handling

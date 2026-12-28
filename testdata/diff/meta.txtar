@@ -1,0 +1,173 @@
+-- meta_arith.lua --
+local mt={} for _,n in ipairs{"add","sub","mul","div","mod","pow","unm","idiv","band","bor","bxor","shl","shr","bnot","concat"} do mt["__"..n]=function(a,b) return n..":"..type(a)..":"..type(b) end end
+local a=setmetatable({},mt) print(a+1,1-a,a*a,a/1,a%1,a^1,-a) print(a//1,a&1,1|a,a~1,a<<1,a>>1,~a) print(a.."x","x"..a,1 ..a,a..a,"a".."b"..a,a.."b".."c") print(a&1.5,"x"+a,a+nil)
+print(pcall(function() return {}+1 end)) print(pcall(function() local x x=x+1 end)) print(pcall(function() return 1.5&1 end)) print(pcall(function() return 1&{} end)) print(pcall(function() return "a".. {} end)) print(pcall(function() local q={} return q.w.."x" end)) print(pcall(function() return -{} end)) print(pcall(function() return 2^53*2^53|0 end))
+-- meta_arith.out --
+add:table:number	sub:number:table	mul:table:table	div:table:number	mod:table:number	pow:table:number	unm:table:table
+idiv:table:number	band:table:number	bor:number:table	bxor:table:number	shl:table:number	shr:table:number	bnot:table:table
+concat:table:string	concat:string:table	concat:number:table	concat:table:table	aconcat:string:table	concat:table:string
+band:table:number	add:string:table	add:table:nil
+false	meta_arith.lua:3: attempt to perform arithmetic on a table value
+false	meta_arith.lua:3: attempt to perform arithmetic on a nil value (local 'x')
+false	meta_arith.lua:3: number has no integer representation
+false	meta_arith.lua:3: attempt to perform bitwise operation on a table value
+false	meta_arith.lua:3: attempt to concatenate a table value
+false	meta_arith.lua:3: attempt to concatenate a nil value (field 'w')
+false	meta_arith.lua:3: attempt to perform arithmetic on a table value
+false	meta_arith.lua:3: number has no integer representation
+-- meta_call_misc.lua --
+local c=setmetatable({},{__call=function(self,...) return select('#',...),... end}) print(c(1,nil,nil)) local d=setmetatable({},{__call=c}) print(select('#',d(7))) print(pcall(c,1))
+print(pcall(setmetatable({},{__call=5}))) print(pcall(setmetatable({},{}))) print(#setmetatable({},{__len=function() return "L" end})) print(pcall(function() return #5 end)) print(pcall(table.unpack,setmetatable({},{__len=function() return 1.5 end})))
+print(pcall(function() for k,v in pairs(setmetatable({},{__pairs=function(t) return function(_,k) if not k then return 1,2 end end,t,nil,"extra" end})) do print(k,v) end end)) print(select('#',pairs(setmetatable({},{__pairs=function() end}))))
+print(tostring(setmetatable({},{__tostring=function() return "T!" end}))) print(pcall(tostring,setmetatable({},{__tostring=function() return {} end}))) print((tostring(setmetatable({},{__name="My.Type"})):gsub("0x%x+","PTR"):gsub(": .*",": PTR")))
+print(pcall(setmetatable,setmetatable({},{__metatable="locked"}),{})) print(getmetatable(setmetatable({},{__metatable="locked"}))) print(pcall(setmetatable,1,{})) print(pcall(setmetatable,{})) print(pcall(string.rep,setmetatable({},{__name="My.Type"}))) print(pcall(function() return setmetatable({},{__name="My.Type"})+1 end)) print(pcall(function() return setmetatable({},{__name="A"})<setmetatable({},{__name="B"}) end))
+-- meta_call_misc.out --
+3	1	nil	nil
+3
+true	1	1
+false	attempt to call a number value
+false	attempt to call a table value
+L
+false	meta_call_misc.lua:2: attempt to get length of a number value
+false	object length is not an integer
+false	meta_call_misc.lua:3: variable '(for state)' got a non-closable value
+4
+T!
+false	'__tostring' must return a string
+My.Type: PTR
+false	cannot change a protected metatable
+locked
+false	bad argument #1 to 'setmetatable' (table expected, got number)
+false	bad argument #2 to 'setmetatable' (nil or table expected, got no value)
+false	bad argument #1 to 'string.rep' (string expected, got My.Type)
+false	meta_call_misc.lua:5: attempt to perform arithmetic on a My.Type value
+false	meta_call_misc.lua:5: attempt to compare A with B
+-- meta_compare.lua --
+local mt={__eq=function(a,b) io.write("eq ") return a.v==b.v end,__lt=function(a,b) io.write("lt ") return a.v<b.v end,__le=function(a,b) io.write("le ") return a.v<=b.v end}
+local function N(v) return setmetatable({v=v},mt) end local a,b,c=N(1),N(2),N(1)
+print(a==b,a==c,a~=c,a==a) print(a<b,a>b,a<=c,a>=b,not(a<b)) print(a==1,rawequal(a,c)) print(pcall(function() return a<1 end))
+print(pcall(function() return {}<{} end)) print(pcall(function() return 1<"2" end)) print(pcall(function() return {}<=1 end)) print(pcall(function() return nil>1 end))
+local w=setmetatable({},{__lt=function() return 5 end,__le=function() return nil end}) print(w<1,1<w,w<=1,w>=2,w<"s") print(pcall(function() return setmetatable({},{__lt=function() return 1 end})<={} end))
+print(setmetatable({},{__eq=function() return 1 end})==setmetatable({},{}))
+-- meta_compare.out --
+eq eq eq false	true	false	true
+lt lt le le lt true	false	true	false	false
+false	false
+lt false	meta_compare.lua:1: attempt to index a number value (local 'b')
+false	meta_compare.lua:4: attempt to compare two table values
+false	meta_compare.lua:4: attempt to compare number with string
+false	meta_compare.lua:4: attempt to compare table with number
+false	meta_compare.lua:4: attempt to compare number with nil
+true	true	false	false	true
+false	meta_compare.lua:5: attempt to compare two table values
+true
+-- meta_index.lua --
+local A={x=1} local B=setmetatable({y=2},{__index=A}) local C=setmetatable({},{__index=B}) print(C.x,C.y,C.z,rawget(C,"x"))
+local f=setmetatable({},{__index=function(t,k) return k.."!" end}) print(f.foo,f["bar"]) local g=setmetatable({},{__index=f}) print(g.z)
+local n=setmetatable({},{__newindex=function(t,k,v) rawset(t,k,v*2) end}) n.a=5 n.a=7 print(n.a) local st={} local m=setmetatable({},{__newindex=st}) m.q=1 print(rawget(m,"q"),st.q)
+local l={} setmetatable(l,{__index=l}) print(pcall(function() return l.x end)) l=setmetatable({},{}) getmetatable(l).__newindex=l print(pcall(function() l.x=1 end))
+print(pcall(function() return setmetatable({},{__index=5}).x end)) print(getmetatable("").__index==string,("x").len==string.len)
+local sm=getmetatable("") sm.__index=function(s,k) return type(k)=="number" and s:sub(k,k) or string[k] end sm.__index=string print(("abc"):upper())
+-- meta_index.out --
+1	2	nil	nil
+foo!	bar!
+z!
+7
+nil	1
+false	meta_index.lua:4: '__index' chain too long; possible loop
+false	meta_index.lua:4: '__newindex' chain too long; possible loop
+false	meta_index.lua:5: attempt to index a number value
+true	true
+ABC
+-- meta_index_chain_functions.lua --
+local log={} local base=setmetatable({},{__index=function(t,k) log[#log+1]="base."..tostring(k) return nil end}) local mid=setmetatable({m=1},{__index=base}) local top=setmetatable({},{__index=mid,__newindex=mid})
+print(top.m,top.q) top.n=5 print(rawget(top,"n"),rawget(mid,"n"),top.n) print(table.concat(log," ")) local s=setmetatable({},{__index=string}) print(s.format("%d",3)) local p=setmetatable({},{__index=function(t,k) local v=k*2 rawset(t,k,v) return v end}) print(p[4],rawget(p,4),#p)
+local t=setmetatable({},{__index={10,20,30}}) for i,v in ipairs(t) do io.write(i,"=",v," ") end print(#t) t=setmetatable({1,2},{__newindex=function(t,k,v) print("new",k,v) end}) t[1]=9 t[3]=3 table.insert(t,"ins") print(t[1],t[3],#t)
+-- meta_index_chain_functions.out --
+1	nil
+nil	5	5
+base.q
+3
+8	8	0
+1=10 2=20 3=30 0
+new	3	3
+new	3	ins
+9	nil	2
+-- newindex_cached_absent.lua --
+-- Adding __newindex after caching its absence takes effect on the next new field write
+local mt = { __index = {} }
+local function make(v)
+  local t = setmetatable({}, mt)
+  t.a = v
+  t.b = v
+  return t
+end
+for i = 1, 5 do make(i) end
+local seen = {}
+mt.__newindex = function(t, k, v) seen[#seen + 1] = k .. "=" .. tostring(v) rawset(t, k, v) end
+local t = make(6)
+t.a = 7
+t.a = nil
+t.a = 8
+print(table.concat(seen, " "), t.a, t.b)
+mt.__newindex = nil
+t = make(9)
+print(#seen, t.a, t.b)
+local store = {}
+mt.__newindex = store
+t = make(10)
+print(rawget(t, "a"), store.a, store.b)
+-- newindex_cached_absent.out --
+a=6 b=6 a=8	8	6
+3	9	9
+nil	10	10
+-- tail_call_meta.lua --
+local print0=print local function print(...) local t=table.pack(...) for i=1,t.n do t[i]=(type(t[i])=="table" or type(t[i])=="function") and type(t[i]) or tostring(t[i]) end print0(table.concat(t,"\t")) end
+local O=setmetatable({},{__call=function(self,x,...) local s=debug.getinfo(1,'nt') print(s.istailcall,s.name,s.namewhat, x, ...) return x,... end})
+local function f(...) return O(...) end
+print(f(1)) print(f()) print(f(1,2,3,4,5))
+local L; L=setmetatable({},{__call=function(self,n) if n==0 then return 'done' end return L(n-1) end})
+print(pcall(L,300000))
+local M=setmetatable({},{__call=O}) print((function(...) return M(...) end)(7,8)) -- 2 levels
+local G=setmetatable({},{__call=select}) print(pcall(function(...) return G('#',...) end,7,8))
+local G2=setmetatable({},{__call=rawlen}) print(pcall(function(...) return G2(...) end,7,8))
+local P=setmetatable({},{__call=pcall}) print(pcall(function(...) return P(...) end,7,8))
+local N=setmetatable({},{__call={}}) print(pcall(function(...) return N(...) end,7,8))
+print(pcall(function() return (nil)() end)) print(pcall(function() local z={} return z(1) end))
+local V=setmetatable({},{__call=function(...) return select('#',...),... end}) print(select('#',(function(...) return V(...) end)(table.unpack({},1,300))))
+local up={} for i=1,3 do up[i]=(function(x) local g=function() return x end; return O(g) end)(i) end print(up[1](),up[2](),up[3]())
+local co=coroutine.wrap(function(...) return setmetatable({},{__call=function(s,a) return coroutine.yield(a+1) end})(...) end) print(co(1),co(5))
+local n=0 debug.sethook(function(e) n=n+1 end,'crl') print(pcall(L,50)) print((f(3))) debug.sethook()
+print(n)
+local cl=setmetatable({},{__close=function() print'closed' end}) print((function() local x<close> =cl return O(9) end)())
+print(select(2,pcall(function() return setmetatable({},{__call=function() error'boom' end})() end)))
+-- tail_call_meta.out --
+true	nil		1
+1
+true	nil		nil
+nil
+true	nil		1	2	3	4	5
+1	2	3	4	5
+true	done
+true	nil		table	7	8
+table	7	8
+false	tail_call_meta.lua:8: bad extra argument #1 to 'G' (number expected, got table)
+true	0
+true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	true	false	C stack overflow
+false	tail_call_meta.lua:11: attempt to call a table value (upvalue 'N')
+false	tail_call_meta.lua:12: attempt to call a nil value
+false	tail_call_meta.lua:12: attempt to call a table value (local 'z')
+302
+true	nil		function
+true	nil		function
+true	nil		function
+1	2	3
+2	5
+true	done
+true	nil		3
+3
+187
+false	O	upvalue	9
+closed
+9
+tail_call_meta.lua:19: boom

@@ -1,0 +1,222 @@
+-- debug_info.lua --
+local function f(a,b,...) local c=1 local i=debug.getinfo(1,"nSlutf") print(i.name,i.namewhat,i.short_src,i.source,i.what,i.currentline,i.linedefined,i.lastlinedefined,i.nups,i.nparams,i.isvararg,i.istailcall,i.func==f) print(debug.getlocal(1,1),debug.getlocal(1,3),debug.getlocal(1,-1)) print(debug.getlocal(1,99)) end f(1,2,3)
+print(debug.getinfo(print).what,debug.getinfo(print,"S").short_src,debug.getinfo(99)) local u=1 local function g() return u end print(debug.getupvalue(g,1)) print(debug.setupvalue(g,1,5),g()) local L={} debug.sethook(function(e,l) L[#L+1]=e..tostring(l) end,"l")
+local z=1
+local y=2
+debug.sethook() print(table.concat(L," ")) print(debug.getmetatable("").__index==string,pcall(debug.getinfo,1,"?")) print(debug.getlocal(function(p,q) end,2))
+-- debug_info.out --
+f	local	debug_info.lua	@debug_info.lua	Lua	1	1	1	2	2	true	false	true
+a	c	(vararg)	3
+nil
+C	[C]	nil
+u	1
+u	5
+line3 line4 line5
+true	false	bad argument #2 to 'debug.getinfo' (invalid option)
+q
+-- eval_order.lua --
+local function p(x) io.write(x," ") return x end local t={} t[p(1)]=p(2) print() local x={p(1),p(2),[p(3)]=p(4)} print() print(p(1)+p(2)*p(3)) print(p("a")..p("b")..p("c")) print(p(1)<p(2),p(1)>p(2),p(1)>=p(2)); (function(...) print(...) end)(p(1),p(2)) local o=setmetatable({},{__index=function(_,k) p("get"..k) return function(_,a) p("call"..a) end end}) o:m(p"arg") print() local _=p(false==true and 1 or 0)==0 and p(5) or p(6) print() 
+-- eval_order.out --
+1 2 
+1 2 3 4 
+1 2 3 7
+a b c abc
+1 2 1 2 1 2 true	false	false
+1 2 1	2
+getm arg callarg 
+0 5 
+-- gc_modes.lua --
+print(collectgarbage("generational")) print(collectgarbage("incremental")) print(collectgarbage("incremental")) print(collectgarbage("param","pause",150),collectgarbage("param","pause",200),collectgarbage("param","stepmul",200)) print(pcall(collectgarbage,"setpause",150)) print(collectgarbage("step",0)~=nil) collectgarbage"stop" print(collectgarbage("step",1000000))
+-- gc_modes.out --
+generational
+generational
+incremental
+250	150	200
+false	bad argument #1 to 'collectgarbage' (invalid option 'setpause')
+true
+true
+-- le_from_lt.lua --
+-- Lua 5.5: __le no longer falls back to not (b < a)
+local log = {}
+local mt = {__lt = function(a, b) log[#log + 1] = a.v .. "<" .. b.v return a.v < b.v end}
+local function new(v) return setmetatable({v = v}, mt) end
+local a, b = new(1), new(2)
+print(a < b, b < a)
+print(pcall(function() return a <= b end))
+print(pcall(function() return b >= a end))
+print(table.concat(log, " "))
+print(pcall(function() return a <= setmetatable({}, {}) end))
+mt.__le = function(x, y) return x.v <= y.v end
+print(a <= b, b <= a, a >= b, b >= a, a <= a)
+mt.__le = nil
+print(pcall(function() return a <= b end))
+-- le_from_lt.out --
+true	false
+false	le_from_lt.lua:7: attempt to compare two table values
+false	le_from_lt.lua:8: attempt to compare two table values
+1<2 2<1
+false	le_from_lt.lua:10: attempt to compare two table values
+true	false	false	true	true
+false	le_from_lt.lua:14: attempt to compare two table values
+-- limits.lua --
+local function deep(n,l,r) return load("return "..(l):rep(n).."1"..(r):rep(n)) end print(select(2,deep(300,"(",")"))) print(deep(150,"(",")")()) local s="local a0" for i=1,250 do s=s..",a"..i end print(select(2,load(s))) print(select(2,pcall(string.rep,"abc",math.maxinteger))) local u={} for i=1,256 do u[i]="local v"..i end print(select(2,load(table.concat(u," ")))) local ok,e=pcall(function() local function r() return 1+r() end return r() end) print(ok,(e:gsub("\n.*",""))) print(pcall(string.rep,"x",-5)) print(select(2,xpcall(function() local function r() return 1+r() end r() end,function(m) return #m>0 end))) local t=setmetatable({},{}) for i=1,3000 do t=setmetatable({},{__index=t}) end print(pcall(function() return t.x end)) print(select(2,pcall(error,"x"))) local d=("a"):rep(300) print(pcall(string.match,d,("(a)"):rep(33)))
+-- limits.out --
+C stack overflow
+stack traceback:
+	[C]: in global 'load'
+	limits.lua:1: in local 'deep'
+	limits.lua:1: in main chunk
+	[C]: in ?
+1
+[string "local a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a..."]:1: too many local variables (limit is 200) in main function near <eof>
+resulting string too large
+[string "local v1 local v2 local v3 local v4 local v5 ..."]:1: too many local variables (limit is 200) in main function near 'local'
+false	limits.lua:1: stack overflow
+true	
+true
+false	limits.lua:1: '__index' chain too long; possible loop
+x
+false	too many captures
+-- random_seeded.lua --
+math.randomseed(42) print(math.random(1,100),math.random(1,100),math.random(1000000),math.random(0)) print(math.random()) math.randomseed(1,2) print(math.random(10),math.random(10)) print(math.randomseed(7))
+-- random_seeded.out --
+50	76	154966	-7059243630996204619
+0.0096006865506838013
+2	9
+7	0
+-- require_msgs.lua --
+package.path="./?.nope" package.cpath="./?.nopeso" print(pcall(require,"no.such.mod")) package.preload.pre=function(...) print(...) return {v=1} end print(require("pre").v,select(2,require("pre"))) package.preload.nilmod=function() end print(require("nilmod")) print(package.searchpath("a.b","./?.x;./?/i.x")) print(package.config) print(package.loaded.string==string,#package.searchers)
+-- require_msgs.out --
+false	module 'no.such.mod' not found:
+	no field package.preload['no.such.mod']
+	no file './no/such/mod.nope'
+	no file './no/such/mod.nopeso'
+	no file './no.nopeso'
+pre	:preload:
+1
+true	:preload:
+nil	no file './a/b.x'
+	no file './a/b/i.x'
+/
+;
+?
+!
+-
+
+true	4
+-- sort_invalid.lua --
+print(pcall(table.sort,{1,2,3,4,5,6,7,8,9,10},function() return true end)) print(pcall(table.sort,{3,1,2},function(a,b) return a<=b end))
+-- sort_invalid.out --
+false	invalid order function for sorting
+true
+-- table_border.lua --
+print(#{1,nil,3},#{nil,nil,3},#{1,2,nil,4},#{nil}) local t={1,2,3,4,5} t[3]=nil print(#t) t[5]=nil print(#t)
+-- table_border.out --
+3	3	4	0
+5
+4
+-- traceback.lua --
+local function a() error("tb") end local function b() a() end
+function gf() b() end local M={} function M.meth() gf() end
+print(xpcall(M.meth,debug.traceback)) print(debug.traceback("msg")) print(debug.traceback("msg",1)) print(debug.traceback("m",2)) print(debug.traceback(nil)==nil,debug.traceback({})~=nil,debug.traceback(12))
+local co=coroutine.create(function() local x=1 coroutine.yield() end) coroutine.resume(co) print(debug.traceback(co)) print(debug.traceback(co,"hi")) print(debug.traceback(co,nil,1)) local function r(n) if n==0 then error("deep") end r(n-1) end print(select(2,xpcall(r,debug.traceback,40))) local function tail() return gf() end print(xpcall(tail,debug.traceback)) print(xpcall(string.rep,debug.traceback)) print(xpcall(function() local t=setmetatable({},{__index=function() error"mm" end}) return t.x end,debug.traceback)) print(xpcall(function() for _ in function() error"it" end do end end,debug.traceback))
+-- traceback.out --
+false	traceback.lua:1: tb
+stack traceback:
+	[C]: in global 'error'
+	traceback.lua:1: in upvalue 'a'
+	traceback.lua:1: in upvalue 'b'
+	traceback.lua:2: in global 'gf'
+	traceback.lua:2: in function <traceback.lua:2>
+	[C]: in global 'xpcall'
+	traceback.lua:3: in main chunk
+	[C]: in ?
+msg
+stack traceback:
+	traceback.lua:3: in main chunk
+	[C]: in ?
+msg
+stack traceback:
+	traceback.lua:3: in main chunk
+	[C]: in ?
+m
+stack traceback:
+	[C]: in ?
+false	true	12
+stack traceback:
+	traceback.lua:3: in main chunk
+	[C]: in ?
+stack traceback:
+	[C]: in field 'yield'
+	traceback.lua:4: in function <traceback.lua:4>
+hi
+stack traceback:
+	[C]: in field 'yield'
+	traceback.lua:4: in function <traceback.lua:4>
+stack traceback:
+	traceback.lua:4: in function <traceback.lua:4>
+traceback.lua:4: deep
+stack traceback:
+	[C]: in global 'error'
+	traceback.lua:4: in upvalue 'r'
+	traceback.lua:4: in upvalue 'r'
+	traceback.lua:4: in upvalue 'r'
+	traceback.lua:4: in upvalue 'r'
+	traceback.lua:4: in upvalue 'r'
+	traceback.lua:4: in upvalue 'r'
+	traceback.lua:4: in upvalue 'r'
+	traceback.lua:4: in upvalue 'r'
+	traceback.lua:4: in upvalue 'r'
+	...	(skipping 23 levels)
+	traceback.lua:4: in upvalue 'r'
+	traceback.lua:4: in upvalue 'r'
+	traceback.lua:4: in upvalue 'r'
+	traceback.lua:4: in upvalue 'r'
+	traceback.lua:4: in upvalue 'r'
+	traceback.lua:4: in upvalue 'r'
+	traceback.lua:4: in upvalue 'r'
+	traceback.lua:4: in function <traceback.lua:4>
+	[C]: in global 'xpcall'
+	traceback.lua:4: in main chunk
+	[C]: in ?
+false	traceback.lua:1: tb
+stack traceback:
+	[C]: in global 'error'
+	traceback.lua:1: in upvalue 'a'
+	traceback.lua:1: in upvalue 'b'
+	traceback.lua:2: in function 'gf'
+	(...tail calls...)
+	[C]: in global 'xpcall'
+	traceback.lua:4: in main chunk
+	[C]: in ?
+false	bad argument #1 to 'string.rep' (string expected, got no value)
+stack traceback:
+	[C]: in function 'string.rep'
+	[C]: in global 'xpcall'
+	traceback.lua:4: in main chunk
+	[C]: in ?
+false	traceback.lua:4: mm
+stack traceback:
+	[C]: in global 'error'
+	traceback.lua:4: in metamethod 'index'
+	traceback.lua:4: in function <traceback.lua:4>
+	[C]: in global 'xpcall'
+	traceback.lua:4: in main chunk
+	[C]: in ?
+false	traceback.lua:4: it
+stack traceback:
+	[C]: in global 'error'
+	traceback.lua:4: in for iterator 'for iterator'
+	traceback.lua:4: in function <traceback.lua:4>
+	[C]: in global 'xpcall'
+	traceback.lua:4: in main chunk
+	[C]: in ?
+-- warn.lua --
+warn("@on") warn("hello ","world") warn("@off") warn("silent") print(pcall(warn)) print(pcall(warn,{})) warn("@on") setmetatable({},{__gc=function() error("in gc") end}) collectgarbage() print"done"
+-- warn.out --
+false	bad argument #1 to 'warn' (string expected, got no value)
+false	bad argument #1 to 'warn' (string expected, got table)
+done
+-- warn.err --
+Lua warning: hello world
+Lua warning: error in __gc (warn.lua:1: in gc)

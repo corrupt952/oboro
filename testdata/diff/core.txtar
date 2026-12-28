@@ -1,0 +1,2085 @@
+-- assignment.lua --
+local a={} local i=1 i,a[i]=i+1,20 print(i,a[1],a[2]) local x,y,z=1,2 print(x,y,z) x,y=y,x print(x,y) local function f() return 1,2,3 end local p,q,r,s=f() print(p,q,r,s) p,q,r=f(),10 print(p,q,r) p,q,r=0,f() print(p,q,r) p,q=(f()) print(p,q) do local a<const> =1 local a=a+1 print(a) end local t={1,2,3} t[1],t[2],t[3]=t[3],t[1],t[2] print(t[1],t[2],t[3]) local t2={f(),f()} print(#t2) local n={f(),nil} print(#n) print(({f(),x=1,f()})[4])
+-- assignment.out --
+2	20	nil
+1	2	nil
+2	1
+1	2	3	nil
+1	10	nil
+0	1	2
+1	nil
+2
+3	1	2
+4
+1
+3
+-- call_chain_long.lua --
+local function chain(n, last) local f = last for i = 1, n do f = setmetatable({}, {__call = f}) end return f end
+local function cnt(...) return select("#", ...) end
+for _, n in ipairs{0,1,99,100,101,102,103,199,200,201,250,1000,5000} do
+  local f = chain(n, cnt)
+  print(n, pcall(function() local r = f(1, 2, 3) return r end), pcall(function() return f(1) end), pcall(f, 1, 2), (pcall(f)))
+  local g = chain(n, nil)
+  if n > 0 then print(n, pcall(function() local r = g(1) return r end)) print(pcall(function() return g(1) end)) print(pcall(g)) end
+  for i in chain(n, function(...) return select(-1, ...) == nil and n or nil end) do print("it", i) break end
+  local t = setmetatable({}, {__index = f, __add = f, __close = f, __eq = f})
+  print(t.x == nil, pcall(function() return t + 1 end)) do local c <close> = t end
+  print(coroutine.wrap(function(...) return f(...) end)(1, 2, 3))
+  local a, b, c = select(select("#", f(1)) == 1 and 1 or 1, f(1)) print(a, b, c)
+end
+local order = {} local f = function(...) for i = 1, select("#", ...) do order[i] = (select(i, ...)) end end
+local ts = {} for i = 1, 150 do f = setmetatable({}, {__call = f}) ts[i] = f end
+f("arg") for i = 1, 150 do assert(order[i] == ts[i]) end assert(order[151] == "arg") print(#order)
+-- call_chain_long.out --
+0	true	true	true	true
+it	0
+false	true	2
+3
+1	nil	nil
+1	true	true	true	true
+1	false	call_chain_long.lua:7: attempt to call a table value (upvalue 'g')
+false	call_chain_long.lua:7: attempt to call a table value (upvalue 'g')
+false	attempt to call a table value
+it	1
+true	true	3
+4
+2	nil	nil
+99	false	false	false	false
+99	false	call_chain_long.lua:7: '__call' chain too long
+false	call_chain_long.lua:7: '__call' chain too long
+false	'__call' chain too long
+-- call_chain_long.err --
+lua: call_chain_long.lua:8: '__call' chain too long
+stack traceback:
+	call_chain_long.lua:8: in main chunk
+	[C]: in ?
+-- call_chain_long.code --
+1
+-- closures.lua --
+local function counter() local n=0 return function() n=n+1 return n end,function() return n end end local i,g=counter() i() i() print(g()) local i2=counter() print(i2(),g())
+local t={} for i=1,3 do local j=i t[i]={function() j=j+1 return j end,function() return j end} end t[1][1]() print(t[1][2](),t[2][2]()) local k=0 local w={} while k<3 do k=k+1 local z=k w[k]=function() return z end end print(w[1](),w[2](),w[3]())
+local r={} do local x=0 ::top:: local y=x r[#r+1]=function() y=y+1 return y end x=x+1 if x<3 then goto top end end print(r[1](),r[1](),r[2](),r[3]())
+local function rec(n) if n==0 then return 0 end return n+rec(n-1) end print(rec(100)) local a={} repeat local v=#a a[#a+1]=function() return v end until v>=2 print(a[1](),a[3]())
+-- closures.out --
+2
+1	2
+2	2
+1	2	3
+1	2	2	3
+5050
+0	2
+-- const_attr.lua --
+local x<const> =5 print(x+1) print(load("local x<const> =1; x=2")) print(load("local x<foo> =1")) print(load("local a<close>,b<close> =1,2")) print(load("local x<close> =nil; x=1")) print(load("local x<const> =1; return function() x=3 end")) local s<const>,m<const> ="s",-3 print((function() return s..m end)())
+-- const_attr.out --
+6
+nil	[string "local x<const> =1; x=2"]:1: attempt to assign to const variable 'x'
+nil	[string "local x<foo> =1"]:1: unknown attribute 'foo'
+nil	[string "local a<close>,b<close> =1,2"]:1: multiple to-be-closed variables in local list
+nil	[string "local x<close> =nil; x=1"]:1: attempt to assign to const variable 'x'
+nil	[string "local x<const> =1; return function() x=3 end"]:1: attempt to assign to const variable 'x'
+s-3
+-- deep_recursion.lua --
+local function depth(n) if n==0 then return 0 end return 1+depth(n-1) end print(depth(10000),depth(100000)) local function so() return 1+so() end for i=1,3 do local ok,e=pcall(so) print(ok,type(e),e:find("stack overflow",1,true)~=nil) end print(depth(1000)) local t=setmetatable({},{}) getmetatable(t).__index=function(t,k) return t[k+1] end print((pcall(function() return t[1] end))) local co=coroutine.wrap(function() return pcall(so) end) print((co()))
+local s=("x"):rep(10) local n=0 local function g(...) n=n+1 if n<150 then return pcall(g,...) end return ... end print(select('#',g(1,2,3)))
+-- deep_recursion.out --
+10000	100000
+false	string	true
+false	string	true
+false	string	true
+1000
+false
+false
+152
+-- depth_after_error.lua --
+local p = setmetatable({}, {__call = pcall})
+local function n(...) return select("#", ...) end
+print("noerr", coroutine.wrap(function() return n(pcall(function() return p(error) end)) end)())
+print("err", coroutine.wrap(function() return n(pcall(function() pcall(rawlen) return p(error) end)) end)())
+print("err0", coroutine.wrap(function() pcall(rawlen) return n(p(error)) end)())
+print("err3", coroutine.wrap(function() return n(pcall(pcall,pcall,function() pcall(rawlen) return p(error) end)) end)())
+print("main", n(p(error)), n(pcall(function() pcall(rawlen) return p(error) end)))
+print("xp", coroutine.wrap(function() return n(xpcall(function() xpcall(rawlen, type) return p(error) end, print)) end)())
+print("meta", coroutine.wrap(function() local t = setmetatable({},{__index=function() pcall(rawlen) return n(p(error)) end}) return t.x end)())
+print("iter", coroutine.wrap(function() return (("x"):gsub("x", function() pcall(rawlen) return n(p(error)) end)) end)())
+-- depth_after_error.out --
+noerr	198
+err	199
+err0	198
+err3	201
+main	199	199
+xp	199
+meta	198
+iter	197
+-- dofile_loadfile_chunks.lua --
+local fn=os.tmpname() local f=io.open(fn,"w") f:write("#!/bin/x\nlocal a,b=...\nG=(a or 0)+1\nreturn a,b,'r'") f:close() print(dofile(fn)) print(G) print(loadfile(fn)(5,6)) print(G) local e={} print(loadfile(fn,"t",e)(9),e.G,G) f=io.open(fn,"w") f:write("\xEF\xBB\xBFreturn 'bom'") f:close() print(dofile(fn)) f=io.open(fn,"wb") f:write(string.dump(function() return "bin" end)) f:close() print(dofile(fn)) print((select(2,loadfile(fn,"t")):gsub("^.*: ","")) ) os.remove(fn)
+-- dofile_loadfile_chunks.out --
+nil	nil	r
+1
+5	6	r
+6
+9	10	6
+bom
+bin
+attempt to load a binary chunk (mode is 't')
+-- exit_code.lua --
+io.write("no newline") io.stderr:write("to stderr\n") os.exit(7,true)
+-- exit_code.out.hex --
+6e6f206e65776c696e65
+-- exit_code.err --
+to stderr
+-- exit_code.code --
+7
+-- exit_false.lua --
+local c<close> =setmetatable({},{__close=function() print"closed" end}) setmetatable({},{__gc=function() print"gc" end}) os.exit(false,true)
+-- exit_false.out --
+closed
+gc
+-- exit_false.code --
+1
+-- float_tostring.lua --
+print(1.0,-1.0,1e15,1e16,1e100,123456789012345.0,0.1,1/3,1e-5,1e14,1e15+0.5,2^53,2^63,-2^63)
+print(1e308*10,-1e308*10,3.14159265358979,100000000000000,1e2,.5,3.,0x.8p1,0xA.8,0x1p-2,0xffp4)
+print(5//1.0,2^2,10/2,7.0//2,3|0,3.0|0,1e3)
+print(string.format("%.17g",0.1),string.format("%.14g",0.1), 5e-324, 1.7976931348623157e308)
+-- float_tostring.out --
+1.0	-1.0	1e+15	1e+16	1e+100	123456789012345.0	0.1	0.33333333333333331	1e-05	100000000000000.0	1000000000000000.5	9007199254740992.0	9.2233720368547758e+18	-9.2233720368547758e+18
+inf	-inf	3.14159265358979	100000000000000	100.0	0.5	3.0	1.0	10.5	0.25	4080.0
+5.0	4.0	5.0	3.0	3	3	1000.0
+0.10000000000000001	0.1	4.94065645841247e-324	1.7976931348623157e+308
+-- for_generic.lua --
+local function it(s,c) print("call",s,c) if c<3 then return c+1,c*c end end
+for a,b in it,"st",0 do print(a,b) end
+do local cl=setmetatable({},{__close=function(_,e) print("closed",e) end})
+ for a in it,1,0,cl do break end
+ print(pcall(function() for a in it,1,0,cl do error("oops",0) end end))
+ local function f() for a in it,1,0,cl do return a,"ret" end end print(f())
+end
+print(pcall(function() for x in 5 do end end))
+print(pcall(function() local t={} for x in t.y do end end))
+for k,v in next,{10} do print(k,v) end
+for x in setmetatable({n=0},{__call=function(s) s.n=s.n+1 if s.n<3 then return s.n end end}) do print(x) end
+-- for_generic.out --
+call	st	0
+1	0
+call	st	1
+2	1
+call	st	2
+3	4
+call	st	3
+call	1	0
+closed	nil
+call	1	0
+closed	oops
+false	oops
+call	1	0
+closed	nil
+1	ret
+false	for_generic.lua:8: attempt to call a number value (for iterator 'for iterator')
+false	for_generic.lua:9: attempt to call a nil value (for iterator 'for iterator')
+1	10
+1
+2
+-- for_numeric.lua --
+for i=1,3 do io.write(i," ") end print()
+for i=3,1,-1 do io.write(i," ") end print()
+for i=1,2,0.5 do io.write(i," ") end print()
+for i=1.0,3 do io.write(i," ") end print()
+for i=1,3.9 do io.write(i," ") end print()
+for i=1,0 do io.write("never") end
+for i=math.maxinteger-2,math.maxinteger do io.write(i," ") end print()
+for i=math.mininteger+2,math.mininteger,-1 do io.write(i," ") end print()
+for i=math.maxinteger-10,math.maxinteger,7 do io.write(i," ") end print()
+for i=1,math.huge do if i>3 then break end io.write(i," ") end print()
+for i=1,-math.huge do io.write("never") end
+for i=-1,-math.huge,-1 do if i<-3 then break end io.write(i," ") end print()
+for i=1,0/0 do io.write("never") end
+print(load("for i=1,3 do i=i*10 end", "=f"))
+print(pcall(function() for i=1,10,0 do end end))
+print(pcall(function() for i=1.0,10,0 do end end))
+print(pcall(function() for i="1",10 do end end))
+print(pcall(function() for i=1,"x" do end end))
+print(pcall(function() for i=1,2,{} do end end))
+local fs={} for i=1,3 do fs[i]=function() return i end end print(fs[1](),fs[2](),fs[3]())
+print(load("for i=1,3 do local f=function() i=i+1 end end", "=f"))
+-- for_numeric.out --
+1 2 3 
+3 2 1 
+1.0 1.5 2.0 
+1.0 2.0 3.0 
+1 2 3 
+9223372036854775805 9223372036854775806 9223372036854775807 
+-9223372036854775806 -9223372036854775807 -9223372036854775808 
+9223372036854775797 9223372036854775804 
+1 2 3 
+-1 -2 -3 
+nil	f:1: attempt to assign to const variable 'i'
+false	for_numeric.lua:15: 'for' step is zero
+false	for_numeric.lua:16: 'for' step is zero
+true
+false	for_numeric.lua:18: bad 'for' limit (number expected, got string)
+false	for_numeric.lua:19: bad 'for' step (number expected, got table)
+1	2	3
+nil	f:1: attempt to assign to const variable 'i'
+-- goto.lua --
+for i=1,3 do for j=1,3 do if j==2 then goto next end io.write(i,j," ") ::next:: end end print() do goto e; local x; ::e:: ; end do local i=1 ::a:: if i<=3 then io.write(i," ") i=i+1 goto a end print() end
+print(load("goto x")) print(load("do ::x:: end goto x")) print(load("goto x; local a; ::x:: print(a)")) print(load("::x:: ::x::")) print(load("break")) print(load("::x:: do ::x:: end")) print(load("repeat goto c; local z; ::c:: until z"))
+-- goto.out --
+11 13 21 23 31 33 
+1 2 3 
+nil	[string "goto x"]:1: no visible label 'x' for <goto> at line 1
+nil	[string "do ::x:: end goto x"]:1: no visible label 'x' for <goto> at line 1
+nil	[string "goto x; local a; ::x:: print(a)"]:1: <goto x> at line 1 jumps into the scope of 'a'
+nil	[string "::x:: ::x::"]:1: label 'x' already defined on line 1
+nil	[string "break"]:1: break outside loop near 'break'
+nil	[string "::x:: do ::x:: end"]:1: label 'x' already defined on line 1
+nil	[string "repeat goto c; local z; ::c:: until z"]:1: <goto c> at line 1 jumps into the scope of 'z'
+-- hook_const_lines.lua --
+-- Line hook sequence for multiline arithmetic expressions containing numeric constants
+local function tr(src)
+  local r = {}
+  local a = 7
+  local f = assert(load("local a, u0 = ... u = u0 local u = u0 t = {x = 3} g = 5 return function() " .. src .. " end", "=x", "t",
+    setmetatable({id = function(...) return ... end}, {__index = _G})))(7, 9)
+  local function hk(_, l) if debug.getinfo(2, "S").source == "=x" then r[#r + 1] = l end end
+  local co = coroutine.create(function() local ok, e = pcall(f) r[#r + 1] = tostring(e) end)
+  debug.sethook(co, hk, "l")
+  coroutine.resume(co)
+  return table.concat(r, " ")
+end
+local consts = {"1", "2.5", "1.0", "200", "0", "1e300", "-128", "127", "128", "129", "2^53|0"}
+local pats = {"id(%s %s\n%s)", "id(%s\n%s\n%s)", "local z = (%s %s\n\n%s) + 1", "if %s %s\n%s == 1 then id(1) end"}
+for op in ("+ - * / // % ^ & | ~ << >>"):gmatch "%S+" do
+  for i, c in ipairs(consts) do
+    for j, n in ipairs {"a", "u", "g", "t.x"} do
+      local p = pats[(i + j) % #pats + 1]
+      print(op, c, n, tr(p:format(c, op, n)), tr(p:format(n, op, c)))
+    end
+    for _, c2 in ipairs {"1e300", "0", "0.0", "2.5"} do
+      print(op, c, c2, tr(("id(%s %s\n%s)"):format(c, op, c2)), tr(("local z = %s\n%s\n%s"):format(c, op, c2)))
+    end
+  end
+end
+-- hook_const_lines.out --
++	1	a	3 1 3 nil	1 3 nil
++	1	u	2 1 2 nil	1 2 nil
++	1	g	1 2 1 2 nil	1 2 nil
++	1	t.x	1 3 2 1 3 nil	1 2 1 3 nil
++	1	1e300	1 2 1 2 nil	3 nil
++	1	0	1 2 1 2 nil	3 nil
++	1	0.0	1 2 1 2 nil	3 nil
++	1	2.5	1 2 1 2 nil	3 nil
++	2.5	a	2 1 2 nil	1 2 nil
++	2.5	u	1 2 1 2 nil	1 2 nil
++	2.5	g	1 3 2 1 3 nil	1 2 1 3 nil
++	2.5	t.x	3 1 3 nil	1 3 nil
++	2.5	1e300	1 2 1 2 nil	3 nil
++	2.5	0	1 2 1 2 nil	3 nil
++	2.5	0.0	1 2 1 2 nil	3 nil
++	2.5	2.5	1 2 1 2 nil	3 nil
++	1.0	a	1 2 1 2 nil	1 2 nil
++	1.0	u	1 3 2 1 3 nil	1 2 1 3 nil
++	1.0	g	3 1 3 nil	1 3 nil
++	1.0	t.x	2 1 2 nil	1 2 nil
++	1.0	1e300	1 2 1 2 nil	3 nil
++	1.0	0	1 2 1 2 nil	3 nil
++	1.0	0.0	1 2 1 2 nil	3 nil
++	1.0	2.5	1 2 1 2 nil	3 nil
++	200	a	1 3 2 1 3 nil	1 2 1 3 nil
++	200	u	3 1 3 nil	1 3 nil
++	200	g	2 1 2 nil	1 2 nil
++	200	t.x	1 2 1 2 nil	1 2 nil
++	200	1e300	1 2 1 2 nil	3 nil
++	200	0	1 2 1 2 nil	3 nil
++	200	0.0	1 2 1 2 nil	3 nil
++	200	2.5	1 2 1 2 nil	3 nil
++	0	a	3 1 3 nil	1 3 nil
++	0	u	2 1 2 nil	1 2 nil
++	0	g	1 2 1 2 nil	1 2 nil
++	0	t.x	1 3 2 1 3 nil	1 2 1 3 nil
++	0	1e300	1 2 1 2 nil	3 nil
++	0	0	1 2 1 2 nil	3 nil
++	0	0.0	1 2 1 2 nil	3 2 3 nil
++	0	2.5	1 2 1 2 nil	3 nil
++	1e300	a	2 1 2 nil	1 2 nil
++	1e300	u	1 2 1 2 nil	1 2 nil
++	1e300	g	1 3 2 1 3 nil	1 2 1 3 nil
++	1e300	t.x	3 1 3 nil	1 3 nil
++	1e300	1e300	1 2 1 2 nil	3 nil
++	1e300	0	1 2 1 2 nil	3 nil
++	1e300	0.0	1 2 1 2 nil	3 nil
++	1e300	2.5	1 2 1 2 nil	3 nil
++	-128	a	1 2 1 2 nil	1 2 nil
++	-128	u	1 3 2 1 3 nil	1 2 1 3 nil
++	-128	g	3 1 3 nil	1 3 nil
++	-128	t.x	2 1 2 nil	1 2 nil
++	-128	1e300	1 2 1 2 nil	3 nil
++	-128	0	1 2 1 2 nil	3 nil
++	-128	0.0	1 2 1 2 nil	3 nil
++	-128	2.5	1 2 1 2 nil	3 nil
++	127	a	1 3 2 1 3 nil	1 2 1 3 nil
++	127	u	3 1 3 nil	1 3 nil
++	127	g	2 1 2 nil	1 2 nil
++	127	t.x	1 2 1 2 nil	1 2 nil
++	127	1e300	1 2 1 2 nil	3 nil
++	127	0	1 2 1 2 nil	3 nil
++	127	0.0	1 2 1 2 nil	3 nil
++	127	2.5	1 2 1 2 nil	3 nil
++	128	a	3 1 3 nil	1 3 nil
++	128	u	2 1 2 nil	1 2 nil
++	128	g	1 2 1 2 nil	1 2 nil
++	128	t.x	1 3 2 1 3 nil	1 2 1 3 nil
++	128	1e300	1 2 1 2 nil	3 nil
++	128	0	1 2 1 2 nil	3 nil
++	128	0.0	1 2 1 2 nil	3 nil
++	128	2.5	1 2 1 2 nil	3 nil
++	129	a	2 1 2 nil	1 2 nil
++	129	u	1 2 1 2 nil	1 2 nil
++	129	g	1 3 2 1 3 nil	1 2 1 3 nil
++	129	t.x	3 1 3 nil	1 3 nil
++	129	1e300	1 2 1 2 nil	3 nil
++	129	0	1 2 1 2 nil	3 nil
++	129	0.0	1 2 1 2 nil	3 nil
++	129	2.5	1 2 1 2 nil	3 nil
++	2^53|0	a	1 2 1 2 1 2 nil	1 2 1 2 nil
++	2^53|0	u	1 3 2 3 1 3 nil	1 2 3 1 3 nil
++	2^53|0	g	3 1 3 1 3 nil	1 3 nil
++	2^53|0	t.x	2 1 2 1 2 nil	1 2 nil
++	2^53|0	1e300	1 2 1 x:1: number has no integer representation	3 1 x:1: number has no integer representation
++	2^53|0	0	1 2 1 2 nil	3 nil
++	2^53|0	0.0	1 2 1 2 1 2 nil	3 2 3 1 3 nil
++	2^53|0	2.5	1 2 1 x:1: number has no integer representation	3 1 x:1: number has no integer representation
+-	1	a	3 1 3 nil	1 3 nil
+-	1	u	2 1 2 nil	1 2 nil
+-	1	g	1 2 1 2 nil	1 2 nil
+-	1	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+-	1	1e300	1 2 1 2 nil	3 nil
+-	1	0	1 2 1 2 nil	3 nil
+-	1	0.0	1 2 1 2 nil	3 nil
+-	1	2.5	1 2 1 2 nil	3 nil
+-	2.5	a	2 1 2 nil	1 2 nil
+-	2.5	u	1 2 1 2 nil	1 2 nil
+-	2.5	g	1 3 2 1 3 nil	1 2 1 3 nil
+-	2.5	t.x	3 1 3 nil	1 3 nil
+-	2.5	1e300	1 2 1 2 nil	3 nil
+-	2.5	0	1 2 1 2 nil	3 nil
+-	2.5	0.0	1 2 1 2 nil	3 nil
+-	2.5	2.5	1 2 1 2 nil	3 2 3 nil
+-	1.0	a	1 2 1 2 nil	1 2 nil
+-	1.0	u	1 3 2 1 3 nil	1 2 1 3 nil
+-	1.0	g	3 1 3 nil	1 3 nil
+-	1.0	t.x	2 1 2 nil	1 2 nil
+-	1.0	1e300	1 2 1 2 nil	3 nil
+-	1.0	0	1 2 1 2 nil	3 nil
+-	1.0	0.0	1 2 1 2 nil	3 nil
+-	1.0	2.5	1 2 1 2 nil	3 nil
+-	200	a	1 3 2 1 3 nil	1 2 1 3 nil
+-	200	u	3 1 3 nil	1 3 nil
+-	200	g	2 1 2 nil	1 2 nil
+-	200	t.x	1 2 1 2 nil	1 2 nil
+-	200	1e300	1 2 1 2 nil	3 nil
+-	200	0	1 2 1 2 nil	3 nil
+-	200	0.0	1 2 1 2 nil	3 nil
+-	200	2.5	1 2 1 2 nil	3 nil
+-	0	a	3 1 3 nil	1 3 nil
+-	0	u	2 1 2 nil	1 2 nil
+-	0	g	1 2 1 2 nil	1 2 nil
+-	0	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+-	0	1e300	1 2 1 2 nil	3 nil
+-	0	0	1 2 1 2 nil	3 nil
+-	0	0.0	1 2 1 2 nil	3 2 3 nil
+-	0	2.5	1 2 1 2 nil	3 nil
+-	1e300	a	2 1 2 nil	1 2 nil
+-	1e300	u	1 2 1 2 nil	1 2 nil
+-	1e300	g	1 3 2 1 3 nil	1 2 1 3 nil
+-	1e300	t.x	3 1 3 nil	1 3 nil
+-	1e300	1e300	1 2 1 2 nil	3 2 3 nil
+-	1e300	0	1 2 1 2 nil	3 nil
+-	1e300	0.0	1 2 1 2 nil	3 nil
+-	1e300	2.5	1 2 1 2 nil	3 nil
+-	-128	a	1 2 1 2 nil	1 2 nil
+-	-128	u	1 3 2 1 3 nil	1 2 1 3 nil
+-	-128	g	3 1 3 nil	1 3 nil
+-	-128	t.x	2 1 2 nil	1 2 nil
+-	-128	1e300	1 2 1 2 nil	3 nil
+-	-128	0	1 2 1 2 nil	3 nil
+-	-128	0.0	1 2 1 2 nil	3 nil
+-	-128	2.5	1 2 1 2 nil	3 nil
+-	127	a	1 3 2 1 3 nil	1 2 1 3 nil
+-	127	u	3 1 3 nil	1 3 nil
+-	127	g	2 1 2 nil	1 2 nil
+-	127	t.x	1 2 1 2 nil	1 2 nil
+-	127	1e300	1 2 1 2 nil	3 nil
+-	127	0	1 2 1 2 nil	3 nil
+-	127	0.0	1 2 1 2 nil	3 nil
+-	127	2.5	1 2 1 2 nil	3 nil
+-	128	a	3 1 3 nil	1 3 nil
+-	128	u	2 1 2 nil	1 2 nil
+-	128	g	1 2 1 2 nil	1 2 nil
+-	128	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+-	128	1e300	1 2 1 2 nil	3 nil
+-	128	0	1 2 1 2 nil	3 nil
+-	128	0.0	1 2 1 2 nil	3 nil
+-	128	2.5	1 2 1 2 nil	3 nil
+-	129	a	2 1 2 nil	1 2 nil
+-	129	u	1 2 1 2 nil	1 2 nil
+-	129	g	1 3 2 1 3 nil	1 2 1 3 nil
+-	129	t.x	3 1 3 nil	1 3 nil
+-	129	1e300	1 2 1 2 nil	3 nil
+-	129	0	1 2 1 2 nil	3 nil
+-	129	0.0	1 2 1 2 nil	3 nil
+-	129	2.5	1 2 1 2 nil	3 nil
+-	2^53|0	a	1 2 1 2 1 2 nil	1 2 1 2 nil
+-	2^53|0	u	1 3 2 3 1 3 nil	1 2 3 1 3 nil
+-	2^53|0	g	3 1 3 1 3 nil	1 3 nil
+-	2^53|0	t.x	2 1 2 1 2 nil	1 2 nil
+-	2^53|0	1e300	1 2 1 x:1: number has no integer representation	3 1 x:1: number has no integer representation
+-	2^53|0	0	1 2 1 2 nil	3 nil
+-	2^53|0	0.0	1 2 1 2 1 2 nil	3 2 3 1 3 nil
+-	2^53|0	2.5	1 2 1 x:1: number has no integer representation	3 1 x:1: number has no integer representation
+*	1	a	3 1 3 nil	1 3 nil
+*	1	u	2 1 2 nil	1 2 nil
+*	1	g	1 2 1 2 nil	1 2 nil
+*	1	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+*	1	1e300	1 2 1 2 nil	3 nil
+*	1	0	1 2 1 2 nil	3 nil
+*	1	0.0	1 2 1 2 nil	3 2 3 nil
+*	1	2.5	1 2 1 2 nil	3 nil
+*	2.5	a	2 1 2 nil	1 2 nil
+*	2.5	u	1 2 1 2 nil	1 2 nil
+*	2.5	g	1 3 2 1 3 nil	1 2 1 3 nil
+*	2.5	t.x	3 1 3 nil	1 3 nil
+*	2.5	1e300	1 2 1 2 nil	3 nil
+*	2.5	0	1 2 1 2 nil	3 2 3 nil
+*	2.5	0.0	1 2 1 2 nil	3 2 3 nil
+*	2.5	2.5	1 2 1 2 nil	3 nil
+*	1.0	a	1 2 1 2 nil	1 2 nil
+*	1.0	u	1 3 2 1 3 nil	1 2 1 3 nil
+*	1.0	g	3 1 3 nil	1 3 nil
+*	1.0	t.x	2 1 2 nil	1 2 nil
+*	1.0	1e300	1 2 1 2 nil	3 nil
+*	1.0	0	1 2 1 2 nil	3 2 3 nil
+*	1.0	0.0	1 2 1 2 nil	3 2 3 nil
+*	1.0	2.5	1 2 1 2 nil	3 nil
+*	200	a	1 3 2 1 3 nil	1 2 1 3 nil
+*	200	u	3 1 3 nil	1 3 nil
+*	200	g	2 1 2 nil	1 2 nil
+*	200	t.x	1 2 1 2 nil	1 2 nil
+*	200	1e300	1 2 1 2 nil	3 nil
+*	200	0	1 2 1 2 nil	3 nil
+*	200	0.0	1 2 1 2 nil	3 2 3 nil
+*	200	2.5	1 2 1 2 nil	3 nil
+*	0	a	3 1 3 nil	1 3 nil
+*	0	u	2 1 2 nil	1 2 nil
+*	0	g	1 2 1 2 nil	1 2 nil
+*	0	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+*	0	1e300	1 2 1 2 nil	3 2 3 nil
+*	0	0	1 2 1 2 nil	3 nil
+*	0	0.0	1 2 1 2 nil	3 2 3 nil
+*	0	2.5	1 2 1 2 nil	3 2 3 nil
+*	1e300	a	2 1 2 nil	1 2 nil
+*	1e300	u	1 2 1 2 nil	1 2 nil
+*	1e300	g	1 3 2 1 3 nil	1 2 1 3 nil
+*	1e300	t.x	3 1 3 nil	1 3 nil
+*	1e300	1e300	1 2 1 2 nil	3 nil
+*	1e300	0	1 2 1 2 nil	3 2 3 nil
+*	1e300	0.0	1 2 1 2 nil	3 2 3 nil
+*	1e300	2.5	1 2 1 2 nil	3 nil
+*	-128	a	1 2 1 2 nil	1 2 nil
+*	-128	u	1 3 2 1 3 nil	1 2 1 3 nil
+*	-128	g	3 1 3 nil	1 3 nil
+*	-128	t.x	2 1 2 nil	1 2 nil
+*	-128	1e300	1 2 1 2 nil	3 nil
+*	-128	0	1 2 1 2 nil	3 nil
+*	-128	0.0	1 2 1 2 nil	3 2 3 nil
+*	-128	2.5	1 2 1 2 nil	3 nil
+*	127	a	1 3 2 1 3 nil	1 2 1 3 nil
+*	127	u	3 1 3 nil	1 3 nil
+*	127	g	2 1 2 nil	1 2 nil
+*	127	t.x	1 2 1 2 nil	1 2 nil
+*	127	1e300	1 2 1 2 nil	3 nil
+*	127	0	1 2 1 2 nil	3 nil
+*	127	0.0	1 2 1 2 nil	3 2 3 nil
+*	127	2.5	1 2 1 2 nil	3 nil
+*	128	a	3 1 3 nil	1 3 nil
+*	128	u	2 1 2 nil	1 2 nil
+*	128	g	1 2 1 2 nil	1 2 nil
+*	128	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+*	128	1e300	1 2 1 2 nil	3 nil
+*	128	0	1 2 1 2 nil	3 nil
+*	128	0.0	1 2 1 2 nil	3 2 3 nil
+*	128	2.5	1 2 1 2 nil	3 nil
+*	129	a	2 1 2 nil	1 2 nil
+*	129	u	1 2 1 2 nil	1 2 nil
+*	129	g	1 3 2 1 3 nil	1 2 1 3 nil
+*	129	t.x	3 1 3 nil	1 3 nil
+*	129	1e300	1 2 1 2 nil	3 nil
+*	129	0	1 2 1 2 nil	3 nil
+*	129	0.0	1 2 1 2 nil	3 2 3 nil
+*	129	2.5	1 2 1 2 nil	3 nil
+*	2^53|0	a	1 2 1 2 1 2 nil	1 2 1 2 nil
+*	2^53|0	u	1 3 2 3 1 3 nil	1 2 3 1 3 nil
+*	2^53|0	g	3 1 3 1 3 nil	1 3 nil
+*	2^53|0	t.x	2 1 2 1 2 nil	1 2 nil
+*	2^53|0	1e300	1 2 1 2 1 2 nil	3 2 3 1 3 nil
+*	2^53|0	0	1 2 1 2 nil	3 nil
+*	2^53|0	0.0	1 2 1 2 1 2 nil	3 2 3 1 3 nil
+*	2^53|0	2.5	1 2 1 2 1 2 nil	3 2 3 1 3 nil
+/	1	a	3 1 3 nil	1 3 nil
+/	1	u	2 1 2 nil	1 2 nil
+/	1	g	1 2 1 2 nil	1 2 nil
+/	1	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+/	1	1e300	1 2 1 2 nil	3 nil
+/	1	0	1 2 1 2 nil	3 2 3 nil
+/	1	0.0	1 2 1 2 nil	3 2 3 nil
+/	1	2.5	1 2 1 2 nil	3 nil
+/	2.5	a	2 1 2 nil	1 2 nil
+/	2.5	u	1 2 1 2 nil	1 2 nil
+/	2.5	g	1 3 2 1 3 nil	1 2 1 3 nil
+/	2.5	t.x	3 1 3 nil	1 3 nil
+/	2.5	1e300	1 2 1 2 nil	3 nil
+/	2.5	0	1 2 1 2 nil	3 2 3 nil
+/	2.5	0.0	1 2 1 2 nil	3 2 3 nil
+/	2.5	2.5	1 2 1 2 nil	3 nil
+/	1.0	a	1 2 1 2 nil	1 2 nil
+/	1.0	u	1 3 2 1 3 nil	1 2 1 3 nil
+/	1.0	g	3 1 3 nil	1 3 nil
+/	1.0	t.x	2 1 2 nil	1 2 nil
+/	1.0	1e300	1 2 1 2 nil	3 nil
+/	1.0	0	1 2 1 2 nil	3 2 3 nil
+/	1.0	0.0	1 2 1 2 nil	3 2 3 nil
+/	1.0	2.5	1 2 1 2 nil	3 nil
+/	200	a	1 3 2 1 3 nil	1 2 1 3 nil
+/	200	u	3 1 3 nil	1 3 nil
+/	200	g	2 1 2 nil	1 2 nil
+/	200	t.x	1 2 1 2 nil	1 2 nil
+/	200	1e300	1 2 1 2 nil	3 nil
+/	200	0	1 2 1 2 nil	3 2 3 nil
+/	200	0.0	1 2 1 2 nil	3 2 3 nil
+/	200	2.5	1 2 1 2 nil	3 nil
+/	0	a	3 1 3 nil	1 3 nil
+/	0	u	2 1 2 nil	1 2 nil
+/	0	g	1 2 1 2 nil	1 2 nil
+/	0	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+/	0	1e300	1 2 1 2 nil	3 2 3 nil
+/	0	0	1 2 1 2 nil	3 2 3 nil
+/	0	0.0	1 2 1 2 nil	3 2 3 nil
+/	0	2.5	1 2 1 2 nil	3 2 3 nil
+/	1e300	a	2 1 2 nil	1 2 nil
+/	1e300	u	1 2 1 2 nil	1 2 nil
+/	1e300	g	1 3 2 1 3 nil	1 2 1 3 nil
+/	1e300	t.x	3 1 3 nil	1 3 nil
+/	1e300	1e300	1 2 1 2 nil	3 nil
+/	1e300	0	1 2 1 2 nil	3 2 3 nil
+/	1e300	0.0	1 2 1 2 nil	3 2 3 nil
+/	1e300	2.5	1 2 1 2 nil	3 nil
+/	-128	a	1 2 1 2 nil	1 2 nil
+/	-128	u	1 3 2 1 3 nil	1 2 1 3 nil
+/	-128	g	3 1 3 nil	1 3 nil
+/	-128	t.x	2 1 2 nil	1 2 nil
+/	-128	1e300	1 2 1 2 nil	3 nil
+/	-128	0	1 2 1 2 nil	3 2 3 nil
+/	-128	0.0	1 2 1 2 nil	3 2 3 nil
+/	-128	2.5	1 2 1 2 nil	3 nil
+/	127	a	1 3 2 1 3 nil	1 2 1 3 nil
+/	127	u	3 1 3 nil	1 3 nil
+/	127	g	2 1 2 nil	1 2 nil
+/	127	t.x	1 2 1 2 nil	1 2 nil
+/	127	1e300	1 2 1 2 nil	3 nil
+/	127	0	1 2 1 2 nil	3 2 3 nil
+/	127	0.0	1 2 1 2 nil	3 2 3 nil
+/	127	2.5	1 2 1 2 nil	3 nil
+/	128	a	3 1 3 nil	1 3 nil
+/	128	u	2 1 2 nil	1 2 nil
+/	128	g	1 2 1 2 nil	1 2 nil
+/	128	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+/	128	1e300	1 2 1 2 nil	3 nil
+/	128	0	1 2 1 2 nil	3 2 3 nil
+/	128	0.0	1 2 1 2 nil	3 2 3 nil
+/	128	2.5	1 2 1 2 nil	3 nil
+/	129	a	2 1 2 nil	1 2 nil
+/	129	u	1 2 1 2 nil	1 2 nil
+/	129	g	1 3 2 1 3 nil	1 2 1 3 nil
+/	129	t.x	3 1 3 nil	1 3 nil
+/	129	1e300	1 2 1 2 nil	3 nil
+/	129	0	1 2 1 2 nil	3 2 3 nil
+/	129	0.0	1 2 1 2 nil	3 2 3 nil
+/	129	2.5	1 2 1 2 nil	3 nil
+/	2^53|0	a	1 2 1 2 1 2 nil	1 2 x:2: number has no integer representation
+/	2^53|0	u	1 3 2 3 1 3 nil	1 2 3 x:3: number has no integer representation
+/	2^53|0	g	3 1 3 1 3 nil	1 3 x:3: number has no integer representation
+/	2^53|0	t.x	2 1 2 1 2 nil	1 2 x:2: number has no integer representation
+/	2^53|0	1e300	1 2 1 2 1 2 nil	3 2 3 1 3 nil
+/	2^53|0	0	1 2 1 2 1 x:1: number has no integer representation	3 2 3 1 x:1: number has no integer representation
+/	2^53|0	0.0	1 2 1 2 1 x:1: number has no integer representation	3 2 3 1 x:1: number has no integer representation
+/	2^53|0	2.5	1 2 1 2 1 2 nil	3 2 3 1 3 nil
+//	1	a	3 1 3 nil	1 3 nil
+//	1	u	2 1 2 nil	1 2 nil
+//	1	g	1 2 1 2 nil	1 2 nil
+//	1	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+//	1	1e300	1 2 1 2 nil	3 2 3 nil
+//	1	0	1 2 1 x:1: attempt to divide by zero	3 2 x:2: attempt to divide by zero
+//	1	0.0	1 2 1 2 nil	3 2 3 nil
+//	1	2.5	1 2 1 2 nil	3 2 3 nil
+//	2.5	a	2 1 2 nil	1 2 nil
+//	2.5	u	1 2 1 2 nil	1 2 nil
+//	2.5	g	1 3 2 1 3 nil	1 2 1 3 nil
+//	2.5	t.x	3 1 3 nil	1 3 nil
+//	2.5	1e300	1 2 1 2 nil	3 2 3 nil
+//	2.5	0	1 2 1 2 nil	3 2 3 nil
+//	2.5	0.0	1 2 1 2 nil	3 2 3 nil
+//	2.5	2.5	1 2 1 2 nil	3 nil
+//	1.0	a	1 2 1 2 nil	1 2 nil
+//	1.0	u	1 3 2 1 3 nil	1 2 1 3 nil
+//	1.0	g	3 1 3 nil	1 3 nil
+//	1.0	t.x	2 1 2 nil	1 2 nil
+//	1.0	1e300	1 2 1 2 nil	3 2 3 nil
+//	1.0	0	1 2 1 2 nil	3 2 3 nil
+//	1.0	0.0	1 2 1 2 nil	3 2 3 nil
+//	1.0	2.5	1 2 1 2 nil	3 2 3 nil
+//	200	a	1 3 2 1 3 nil	1 2 1 3 nil
+//	200	u	3 1 3 nil	1 3 nil
+//	200	g	2 1 2 nil	1 2 nil
+//	200	t.x	1 2 1 2 nil	1 2 nil
+//	200	1e300	1 2 1 2 nil	3 2 3 nil
+//	200	0	1 2 1 x:1: attempt to divide by zero	3 2 x:2: attempt to divide by zero
+//	200	0.0	1 2 1 2 nil	3 2 3 nil
+//	200	2.5	1 2 1 2 nil	3 nil
+//	0	a	3 1 3 nil	1 x:1: attempt to divide by zero
+//	0	u	2 1 2 nil	1 x:1: attempt to divide by zero
+//	0	g	1 2 1 2 nil	1 x:1: attempt to divide by zero
+//	0	t.x	1 3 2 1 3 nil	1 2 x:2: attempt to divide by zero
+//	0	1e300	1 2 1 2 nil	3 2 3 nil
+//	0	0	1 2 1 x:1: attempt to divide by zero	3 2 x:2: attempt to divide by zero
+//	0	0.0	1 2 1 2 nil	3 2 3 nil
+//	0	2.5	1 2 1 2 nil	3 2 3 nil
+//	1e300	a	2 1 2 nil	1 2 nil
+//	1e300	u	1 2 1 2 nil	1 2 nil
+//	1e300	g	1 3 2 1 3 nil	1 2 1 3 nil
+//	1e300	t.x	3 1 3 nil	1 3 nil
+//	1e300	1e300	1 2 1 2 nil	3 nil
+//	1e300	0	1 2 1 2 nil	3 2 3 nil
+//	1e300	0.0	1 2 1 2 nil	3 2 3 nil
+//	1e300	2.5	1 2 1 2 nil	3 nil
+//	-128	a	1 2 1 2 nil	1 2 nil
+//	-128	u	1 3 2 1 3 nil	1 2 1 3 nil
+//	-128	g	3 1 3 nil	1 3 nil
+//	-128	t.x	2 1 2 nil	1 2 nil
+//	-128	1e300	1 2 1 2 nil	3 nil
+//	-128	0	1 2 1 x:1: attempt to divide by zero	3 2 x:2: attempt to divide by zero
+//	-128	0.0	1 2 1 2 nil	3 2 3 nil
+//	-128	2.5	1 2 1 2 nil	3 nil
+//	127	a	1 3 2 1 3 nil	1 2 1 3 nil
+//	127	u	3 1 3 nil	1 3 nil
+//	127	g	2 1 2 nil	1 2 nil
+//	127	t.x	1 2 1 2 nil	1 2 nil
+//	127	1e300	1 2 1 2 nil	3 2 3 nil
+//	127	0	1 2 1 x:1: attempt to divide by zero	3 2 x:2: attempt to divide by zero
+//	127	0.0	1 2 1 2 nil	3 2 3 nil
+//	127	2.5	1 2 1 2 nil	3 nil
+//	128	a	3 1 3 nil	1 3 nil
+//	128	u	2 1 2 nil	1 2 nil
+//	128	g	1 2 1 2 nil	1 2 nil
+//	128	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+//	128	1e300	1 2 1 2 nil	3 2 3 nil
+//	128	0	1 2 1 x:1: attempt to divide by zero	3 2 x:2: attempt to divide by zero
+//	128	0.0	1 2 1 2 nil	3 2 3 nil
+//	128	2.5	1 2 1 2 nil	3 nil
+//	129	a	2 1 2 nil	1 2 nil
+//	129	u	1 2 1 2 nil	1 2 nil
+//	129	g	1 3 2 1 3 nil	1 2 1 3 nil
+//	129	t.x	3 1 3 nil	1 3 nil
+//	129	1e300	1 2 1 2 nil	3 2 3 nil
+//	129	0	1 2 1 x:1: attempt to divide by zero	3 2 x:2: attempt to divide by zero
+//	129	0.0	1 2 1 2 nil	3 2 3 nil
+//	129	2.5	1 2 1 2 nil	3 nil
+//	2^53|0	a	1 2 1 2 1 2 nil	1 2 1 2 nil
+//	2^53|0	u	1 3 2 3 1 3 nil	1 2 3 1 3 nil
+//	2^53|0	g	3 1 3 1 3 nil	1 3 nil
+//	2^53|0	t.x	2 1 2 1 2 nil	1 2 nil
+//	2^53|0	1e300	1 2 1 2 1 2 nil	3 2 3 1 3 nil
+//	2^53|0	0	1 2 1 x:1: attempt to divide by zero	3 2 x:2: attempt to divide by zero
+//	2^53|0	0.0	1 2 1 2 1 x:1: number has no integer representation	3 2 3 1 x:1: number has no integer representation
+//	2^53|0	2.5	1 2 1 2 1 2 nil	3 2 3 1 3 nil
+%	1	a	3 1 3 nil	1 3 nil
+%	1	u	2 1 2 nil	1 2 nil
+%	1	g	1 2 1 2 nil	1 2 nil
+%	1	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+%	1	1e300	1 2 1 2 nil	3 nil
+%	1	0	1 2 1 x:1: attempt to perform 'n%0'	3 2 x:2: attempt to perform 'n%0'
+%	1	0.0	1 2 1 2 nil	3 2 3 nil
+%	1	2.5	1 2 1 2 nil	3 nil
+%	2.5	a	2 1 2 nil	1 2 nil
+%	2.5	u	1 2 1 2 nil	1 2 nil
+%	2.5	g	1 3 2 1 3 nil	1 2 1 3 nil
+%	2.5	t.x	3 1 3 nil	1 3 nil
+%	2.5	1e300	1 2 1 2 nil	3 nil
+%	2.5	0	1 2 1 2 nil	3 2 3 nil
+%	2.5	0.0	1 2 1 2 nil	3 2 3 nil
+%	2.5	2.5	1 2 1 2 nil	3 2 3 nil
+%	1.0	a	1 2 1 2 nil	1 2 nil
+%	1.0	u	1 3 2 1 3 nil	1 2 1 3 nil
+%	1.0	g	3 1 3 nil	1 3 nil
+%	1.0	t.x	2 1 2 nil	1 2 nil
+%	1.0	1e300	1 2 1 2 nil	3 nil
+%	1.0	0	1 2 1 2 nil	3 2 3 nil
+%	1.0	0.0	1 2 1 2 nil	3 2 3 nil
+%	1.0	2.5	1 2 1 2 nil	3 nil
+%	200	a	1 3 2 1 3 nil	1 2 1 3 nil
+%	200	u	3 1 3 nil	1 3 nil
+%	200	g	2 1 2 nil	1 2 nil
+%	200	t.x	1 2 1 2 nil	1 2 nil
+%	200	1e300	1 2 1 2 nil	3 nil
+%	200	0	1 2 1 x:1: attempt to perform 'n%0'	3 2 x:2: attempt to perform 'n%0'
+%	200	0.0	1 2 1 2 nil	3 2 3 nil
+%	200	2.5	1 2 1 2 nil	3 2 3 nil
+%	0	a	3 1 3 nil	1 x:1: attempt to perform 'n%0'
+%	0	u	2 1 2 nil	1 x:1: attempt to perform 'n%0'
+%	0	g	1 2 1 2 nil	1 x:1: attempt to perform 'n%0'
+%	0	t.x	1 3 2 1 3 nil	1 2 x:2: attempt to perform 'n%0'
+%	0	1e300	1 2 1 2 nil	3 2 3 nil
+%	0	0	1 2 1 x:1: attempt to perform 'n%0'	3 2 x:2: attempt to perform 'n%0'
+%	0	0.0	1 2 1 2 nil	3 2 3 nil
+%	0	2.5	1 2 1 2 nil	3 2 3 nil
+%	1e300	a	2 1 2 nil	1 2 nil
+%	1e300	u	1 2 1 2 nil	1 2 nil
+%	1e300	g	1 3 2 1 3 nil	1 2 1 3 nil
+%	1e300	t.x	3 1 3 nil	1 3 nil
+%	1e300	1e300	1 2 1 2 nil	3 2 3 nil
+%	1e300	0	1 2 1 2 nil	3 2 3 nil
+%	1e300	0.0	1 2 1 2 nil	3 2 3 nil
+%	1e300	2.5	1 2 1 2 nil	3 2 3 nil
+%	-128	a	1 2 1 2 nil	1 2 nil
+%	-128	u	1 3 2 1 3 nil	1 2 1 3 nil
+%	-128	g	3 1 3 nil	1 3 nil
+%	-128	t.x	2 1 2 nil	1 2 nil
+%	-128	1e300	1 2 1 2 nil	3 nil
+%	-128	0	1 2 1 x:1: attempt to perform 'n%0'	3 2 x:2: attempt to perform 'n%0'
+%	-128	0.0	1 2 1 2 nil	3 2 3 nil
+%	-128	2.5	1 2 1 2 nil	3 nil
+%	127	a	1 3 2 1 3 nil	1 2 1 3 nil
+%	127	u	3 1 3 nil	1 3 nil
+%	127	g	2 1 2 nil	1 2 nil
+%	127	t.x	1 2 1 2 nil	1 2 nil
+%	127	1e300	1 2 1 2 nil	3 nil
+%	127	0	1 2 1 x:1: attempt to perform 'n%0'	3 2 x:2: attempt to perform 'n%0'
+%	127	0.0	1 2 1 2 nil	3 2 3 nil
+%	127	2.5	1 2 1 2 nil	3 nil
+%	128	a	3 1 3 nil	1 3 nil
+%	128	u	2 1 2 nil	1 2 nil
+%	128	g	1 2 1 2 nil	1 2 nil
+%	128	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+%	128	1e300	1 2 1 2 nil	3 nil
+%	128	0	1 2 1 x:1: attempt to perform 'n%0'	3 2 x:2: attempt to perform 'n%0'
+%	128	0.0	1 2 1 2 nil	3 2 3 nil
+%	128	2.5	1 2 1 2 nil	3 nil
+%	129	a	2 1 2 nil	1 2 nil
+%	129	u	1 2 1 2 nil	1 2 nil
+%	129	g	1 3 2 1 3 nil	1 2 1 3 nil
+%	129	t.x	3 1 3 nil	1 3 nil
+%	129	1e300	1 2 1 2 nil	3 nil
+%	129	0	1 2 1 x:1: attempt to perform 'n%0'	3 2 x:2: attempt to perform 'n%0'
+%	129	0.0	1 2 1 2 nil	3 2 3 nil
+%	129	2.5	1 2 1 2 nil	3 nil
+%	2^53|0	a	1 2 1 2 1 2 nil	1 2 1 2 nil
+%	2^53|0	u	1 3 2 3 1 3 nil	1 2 3 1 3 nil
+%	2^53|0	g	3 1 3 1 3 nil	1 3 nil
+%	2^53|0	t.x	2 1 2 1 2 nil	1 2 nil
+%	2^53|0	1e300	1 2 1 2 1 2 nil	3 2 3 1 3 nil
+%	2^53|0	0	1 2 1 x:1: attempt to perform 'n%0'	3 2 x:2: attempt to perform 'n%0'
+%	2^53|0	0.0	1 2 1 2 1 x:1: number has no integer representation	3 2 3 1 x:1: number has no integer representation
+%	2^53|0	2.5	1 2 1 2 1 2 nil	3 2 3 1 3 nil
+^	1	a	3 1 3 nil	1 3 nil
+^	1	u	2 1 2 nil	1 2 nil
+^	1	g	1 2 1 2 nil	1 2 nil
+^	1	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+^	1	1e300	1 2 1 2 nil	3 nil
+^	1	0	1 2 1 2 nil	3 nil
+^	1	0.0	1 2 1 2 nil	3 nil
+^	1	2.5	1 2 1 2 nil	3 nil
+^	2.5	a	2 1 2 nil	1 2 nil
+^	2.5	u	1 2 1 2 nil	1 2 nil
+^	2.5	g	1 3 2 1 3 nil	1 2 1 3 nil
+^	2.5	t.x	3 1 3 nil	1 3 nil
+^	2.5	1e300	1 2 1 2 nil	3 nil
+^	2.5	0	1 2 1 2 nil	3 nil
+^	2.5	0.0	1 2 1 2 nil	3 nil
+^	2.5	2.5	1 2 1 2 nil	3 nil
+^	1.0	a	1 2 1 2 nil	1 2 nil
+^	1.0	u	1 3 2 1 3 nil	1 2 1 3 nil
+^	1.0	g	3 1 3 nil	1 3 nil
+^	1.0	t.x	2 1 2 nil	1 2 nil
+^	1.0	1e300	1 2 1 2 nil	3 nil
+^	1.0	0	1 2 1 2 nil	3 nil
+^	1.0	0.0	1 2 1 2 nil	3 nil
+^	1.0	2.5	1 2 1 2 nil	3 nil
+^	200	a	1 3 2 1 3 nil	1 2 1 3 nil
+^	200	u	3 1 3 nil	1 3 nil
+^	200	g	2 1 2 nil	1 2 nil
+^	200	t.x	1 2 1 2 nil	1 2 nil
+^	200	1e300	1 2 1 2 nil	3 nil
+^	200	0	1 2 1 2 nil	3 nil
+^	200	0.0	1 2 1 2 nil	3 nil
+^	200	2.5	1 2 1 2 nil	3 nil
+^	0	a	3 1 3 nil	1 3 nil
+^	0	u	2 1 2 nil	1 2 nil
+^	0	g	1 2 1 2 nil	1 2 nil
+^	0	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+^	0	1e300	1 2 1 2 nil	3 2 3 nil
+^	0	0	1 2 1 2 nil	3 nil
+^	0	0.0	1 2 1 2 nil	3 nil
+^	0	2.5	1 2 1 2 nil	3 2 3 nil
+^	1e300	a	2 1 2 nil	1 2 nil
+^	1e300	u	1 2 1 2 nil	1 2 nil
+^	1e300	g	1 3 2 1 3 nil	1 2 1 3 nil
+^	1e300	t.x	3 1 3 nil	1 3 nil
+^	1e300	1e300	1 2 1 2 nil	3 nil
+^	1e300	0	1 2 1 2 nil	3 nil
+^	1e300	0.0	1 2 1 2 nil	3 nil
+^	1e300	2.5	1 2 1 2 nil	3 nil
+^	-128	a	1 2 1 2 nil	1 2 nil
+^	-128	u	1 3 2 1 3 nil	1 2 1 3 nil
+^	-128	g	3 1 3 nil	1 3 nil
+^	-128	t.x	2 1 2 nil	1 2 nil
+^	-128	1e300	1 2 1 2 nil	3 nil
+^	-128	0	1 2 1 2 nil	3 nil
+^	-128	0.0	1 2 1 2 nil	3 nil
+^	-128	2.5	1 2 1 2 nil	3 nil
+^	127	a	1 3 2 1 3 nil	1 2 1 3 nil
+^	127	u	3 1 3 nil	1 3 nil
+^	127	g	2 1 2 nil	1 2 nil
+^	127	t.x	1 2 1 2 nil	1 2 nil
+^	127	1e300	1 2 1 2 nil	3 nil
+^	127	0	1 2 1 2 nil	3 nil
+^	127	0.0	1 2 1 2 nil	3 nil
+^	127	2.5	1 2 1 2 nil	3 nil
+^	128	a	3 1 3 nil	1 3 nil
+^	128	u	2 1 2 nil	1 2 nil
+^	128	g	1 2 1 2 nil	1 2 nil
+^	128	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+^	128	1e300	1 2 1 2 nil	3 nil
+^	128	0	1 2 1 2 nil	3 nil
+^	128	0.0	1 2 1 2 nil	3 nil
+^	128	2.5	1 2 1 2 nil	3 nil
+^	129	a	2 1 2 nil	1 2 nil
+^	129	u	1 2 1 2 nil	1 2 nil
+^	129	g	1 3 2 1 3 nil	1 2 1 3 nil
+^	129	t.x	3 1 3 nil	1 3 nil
+^	129	1e300	1 2 1 2 nil	3 nil
+^	129	0	1 2 1 2 nil	3 nil
+^	129	0.0	1 2 1 2 nil	3 nil
+^	129	2.5	1 2 1 2 nil	3 nil
+^	2^53|0	a	1 2 1 2 1 2 nil	1 2 x:2: number has no integer representation
+^	2^53|0	u	1 3 2 3 1 3 nil	1 2 3 x:3: number has no integer representation
+^	2^53|0	g	3 1 3 1 3 nil	1 3 x:3: number has no integer representation
+^	2^53|0	t.x	2 1 2 1 2 nil	1 2 x:2: number has no integer representation
+^	2^53|0	1e300	1 2 1 2 1 2 nil	3 2 3 1 3 nil
+^	2^53|0	0	1 2 1 2 nil	3 nil
+^	2^53|0	0.0	1 2 1 2 nil	3 nil
+^	2^53|0	2.5	1 2 1 2 1 2 nil	3 2 3 1 3 nil
+&	1	a	3 1 3 nil	1 3 nil
+&	1	u	2 1 2 nil	1 2 nil
+&	1	g	1 2 1 2 nil	1 2 nil
+&	1	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+&	1	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+&	1	0	1 2 1 2 nil	3 nil
+&	1	0.0	1 2 1 2 nil	3 nil
+&	1	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+&	2.5	a	2 1 x:1: number has no integer representation	1 2 1 x:1: number has no integer representation
+&	2.5	u	1 2 1 x:1: number has no integer representation	1 2 1 x:1: number has no integer representation
+&	2.5	g	1 3 2 x:2: number has no integer representation	1 2 3 2 x:2: number has no integer representation
+&	2.5	t.x	3 1 x:1: number has no integer representation	1 3 1 x:1: number has no integer representation
+&	2.5	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+&	2.5	0	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+&	2.5	0.0	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+&	2.5	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+&	1.0	a	1 2 1 2 nil	1 2 1 2 nil
+&	1.0	u	1 3 2 1 3 nil	1 2 3 2 1 3 nil
+&	1.0	g	3 1 3 nil	1 3 1 3 nil
+&	1.0	t.x	2 1 2 nil	1 2 1 2 nil
+&	1.0	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+&	1.0	0	1 2 1 2 nil	3 nil
+&	1.0	0.0	1 2 1 2 nil	3 nil
+&	1.0	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+&	200	a	1 3 2 1 3 nil	1 2 1 3 nil
+&	200	u	3 1 3 nil	1 3 nil
+&	200	g	2 1 2 nil	1 2 nil
+&	200	t.x	1 2 1 2 nil	1 2 nil
+&	200	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+&	200	0	1 2 1 2 nil	3 nil
+&	200	0.0	1 2 1 2 nil	3 nil
+&	200	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+&	0	a	3 1 3 nil	1 3 nil
+&	0	u	2 1 2 nil	1 2 nil
+&	0	g	1 2 1 2 nil	1 2 nil
+&	0	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+&	0	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+&	0	0	1 2 1 2 nil	3 nil
+&	0	0.0	1 2 1 2 nil	3 nil
+&	0	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+&	1e300	a	2 1 x:1: number has no integer representation	1 2 1 x:1: number has no integer representation
+&	1e300	u	1 2 1 x:1: number has no integer representation	1 2 1 x:1: number has no integer representation
+&	1e300	g	1 3 2 x:2: number has no integer representation	1 2 3 2 x:2: number has no integer representation
+&	1e300	t.x	3 1 x:1: number has no integer representation	1 3 1 x:1: number has no integer representation
+&	1e300	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+&	1e300	0	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+&	1e300	0.0	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+&	1e300	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+&	-128	a	1 2 1 2 nil	1 2 nil
+&	-128	u	1 3 2 1 3 nil	1 2 1 3 nil
+&	-128	g	3 1 3 nil	1 3 nil
+&	-128	t.x	2 1 2 nil	1 2 nil
+&	-128	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+&	-128	0	1 2 1 2 nil	3 nil
+&	-128	0.0	1 2 1 2 nil	3 nil
+&	-128	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+&	127	a	1 3 2 1 3 nil	1 2 1 3 nil
+&	127	u	3 1 3 nil	1 3 nil
+&	127	g	2 1 2 nil	1 2 nil
+&	127	t.x	1 2 1 2 nil	1 2 nil
+&	127	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+&	127	0	1 2 1 2 nil	3 nil
+&	127	0.0	1 2 1 2 nil	3 nil
+&	127	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+&	128	a	3 1 3 nil	1 3 nil
+&	128	u	2 1 2 nil	1 2 nil
+&	128	g	1 2 1 2 nil	1 2 nil
+&	128	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+&	128	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+&	128	0	1 2 1 2 nil	3 nil
+&	128	0.0	1 2 1 2 nil	3 nil
+&	128	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+&	129	a	2 1 2 nil	1 2 nil
+&	129	u	1 2 1 2 nil	1 2 nil
+&	129	g	1 3 2 1 3 nil	1 2 1 3 nil
+&	129	t.x	3 1 3 nil	1 3 nil
+&	129	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+&	129	0	1 2 1 2 nil	3 nil
+&	129	0.0	1 2 1 2 nil	3 nil
+&	129	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+&	2^53|0	a	1 2 1 2 1 2 nil	1 2 1 2 1 2 nil
+&	2^53|0	u	1 3 2 3 1 3 nil	1 2 3 2 3 1 3 nil
+&	2^53|0	g	3 1 3 1 3 nil	1 3 1 3 nil
+&	2^53|0	t.x	2 1 2 1 2 nil	1 2 1 2 nil
+&	2^53|0	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+&	2^53|0	0	1 2 1 2 nil	3 nil
+&	2^53|0	0.0	1 2 1 2 nil	3 nil
+&	2^53|0	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+|	1	a	3 1 3 nil	1 3 nil
+|	1	u	2 1 2 nil	1 2 nil
+|	1	g	1 2 1 2 nil	1 2 nil
+|	1	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+|	1	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+|	1	0	1 2 1 2 nil	3 nil
+|	1	0.0	1 2 1 2 nil	3 nil
+|	1	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+|	2.5	a	2 1 x:1: number has no integer representation	1 2 1 x:1: number has no integer representation
+|	2.5	u	1 2 1 x:1: number has no integer representation	1 2 1 x:1: number has no integer representation
+|	2.5	g	1 3 2 x:2: number has no integer representation	1 2 3 2 x:2: number has no integer representation
+|	2.5	t.x	3 1 x:1: number has no integer representation	1 3 1 x:1: number has no integer representation
+|	2.5	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+|	2.5	0	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+|	2.5	0.0	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+|	2.5	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+|	1.0	a	1 2 1 2 nil	1 2 1 2 nil
+|	1.0	u	1 3 2 1 3 nil	1 2 3 2 1 3 nil
+|	1.0	g	3 1 3 nil	1 3 1 3 nil
+|	1.0	t.x	2 1 2 nil	1 2 1 2 nil
+|	1.0	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+|	1.0	0	1 2 1 2 nil	3 nil
+|	1.0	0.0	1 2 1 2 nil	3 nil
+|	1.0	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+|	200	a	1 3 2 1 3 nil	1 2 1 3 nil
+|	200	u	3 1 3 nil	1 3 nil
+|	200	g	2 1 2 nil	1 2 nil
+|	200	t.x	1 2 1 2 nil	1 2 nil
+|	200	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+|	200	0	1 2 1 2 nil	3 nil
+|	200	0.0	1 2 1 2 nil	3 nil
+|	200	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+|	0	a	3 1 3 nil	1 3 nil
+|	0	u	2 1 2 nil	1 2 nil
+|	0	g	1 2 1 2 nil	1 2 nil
+|	0	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+|	0	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+|	0	0	1 2 1 2 nil	3 nil
+|	0	0.0	1 2 1 2 nil	3 nil
+|	0	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+|	1e300	a	2 1 x:1: number has no integer representation	1 2 1 x:1: number has no integer representation
+|	1e300	u	1 2 1 x:1: number has no integer representation	1 2 1 x:1: number has no integer representation
+|	1e300	g	1 3 2 x:2: number has no integer representation	1 2 3 2 x:2: number has no integer representation
+|	1e300	t.x	3 1 x:1: number has no integer representation	1 3 1 x:1: number has no integer representation
+|	1e300	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+|	1e300	0	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+|	1e300	0.0	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+|	1e300	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+|	-128	a	1 2 1 2 nil	1 2 nil
+|	-128	u	1 3 2 1 3 nil	1 2 1 3 nil
+|	-128	g	3 1 3 nil	1 3 nil
+|	-128	t.x	2 1 2 nil	1 2 nil
+|	-128	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+|	-128	0	1 2 1 2 nil	3 nil
+|	-128	0.0	1 2 1 2 nil	3 nil
+|	-128	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+|	127	a	1 3 2 1 3 nil	1 2 1 3 nil
+|	127	u	3 1 3 nil	1 3 nil
+|	127	g	2 1 2 nil	1 2 nil
+|	127	t.x	1 2 1 2 nil	1 2 nil
+|	127	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+|	127	0	1 2 1 2 nil	3 nil
+|	127	0.0	1 2 1 2 nil	3 nil
+|	127	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+|	128	a	3 1 3 nil	1 3 nil
+|	128	u	2 1 2 nil	1 2 nil
+|	128	g	1 2 1 2 nil	1 2 nil
+|	128	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+|	128	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+|	128	0	1 2 1 2 nil	3 nil
+|	128	0.0	1 2 1 2 nil	3 nil
+|	128	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+|	129	a	2 1 2 nil	1 2 nil
+|	129	u	1 2 1 2 nil	1 2 nil
+|	129	g	1 3 2 1 3 nil	1 2 1 3 nil
+|	129	t.x	3 1 3 nil	1 3 nil
+|	129	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+|	129	0	1 2 1 2 nil	3 nil
+|	129	0.0	1 2 1 2 nil	3 nil
+|	129	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+|	2^53|0	a	1 2 1 2 nil	1 2 1 2 1 2 nil
+|	2^53|0	u	1 3 2 1 3 nil	1 2 3 2 3 1 3 nil
+|	2^53|0	g	3 1 3 nil	1 3 1 3 nil
+|	2^53|0	t.x	2 1 2 nil	1 2 1 2 nil
+|	2^53|0	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+|	2^53|0	0	1 2 1 2 nil	3 nil
+|	2^53|0	0.0	1 2 1 2 nil	3 nil
+|	2^53|0	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+~	1	a	3 1 3 nil	1 3 nil
+~	1	u	2 1 2 nil	1 2 nil
+~	1	g	1 2 1 2 nil	1 2 nil
+~	1	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+~	1	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+~	1	0	1 2 1 2 nil	3 nil
+~	1	0.0	1 2 1 2 nil	3 nil
+~	1	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+~	2.5	a	2 1 x:1: number has no integer representation	1 2 1 x:1: number has no integer representation
+~	2.5	u	1 2 1 x:1: number has no integer representation	1 2 1 x:1: number has no integer representation
+~	2.5	g	1 3 2 x:2: number has no integer representation	1 2 3 2 x:2: number has no integer representation
+~	2.5	t.x	3 1 x:1: number has no integer representation	1 3 1 x:1: number has no integer representation
+~	2.5	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+~	2.5	0	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+~	2.5	0.0	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+~	2.5	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+~	1.0	a	1 2 1 2 nil	1 2 1 2 nil
+~	1.0	u	1 3 2 1 3 nil	1 2 3 2 1 3 nil
+~	1.0	g	3 1 3 nil	1 3 1 3 nil
+~	1.0	t.x	2 1 2 nil	1 2 1 2 nil
+~	1.0	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+~	1.0	0	1 2 1 2 nil	3 nil
+~	1.0	0.0	1 2 1 2 nil	3 nil
+~	1.0	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+~	200	a	1 3 2 1 3 nil	1 2 1 3 nil
+~	200	u	3 1 3 nil	1 3 nil
+~	200	g	2 1 2 nil	1 2 nil
+~	200	t.x	1 2 1 2 nil	1 2 nil
+~	200	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+~	200	0	1 2 1 2 nil	3 nil
+~	200	0.0	1 2 1 2 nil	3 nil
+~	200	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+~	0	a	3 1 3 nil	1 3 nil
+~	0	u	2 1 2 nil	1 2 nil
+~	0	g	1 2 1 2 nil	1 2 nil
+~	0	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+~	0	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+~	0	0	1 2 1 2 nil	3 nil
+~	0	0.0	1 2 1 2 nil	3 nil
+~	0	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+~	1e300	a	2 1 x:1: number has no integer representation	1 2 1 x:1: number has no integer representation
+~	1e300	u	1 2 1 x:1: number has no integer representation	1 2 1 x:1: number has no integer representation
+~	1e300	g	1 3 2 x:2: number has no integer representation	1 2 3 2 x:2: number has no integer representation
+~	1e300	t.x	3 1 x:1: number has no integer representation	1 3 1 x:1: number has no integer representation
+~	1e300	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+~	1e300	0	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+~	1e300	0.0	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+~	1e300	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+~	-128	a	1 2 1 2 nil	1 2 nil
+~	-128	u	1 3 2 1 3 nil	1 2 1 3 nil
+~	-128	g	3 1 3 nil	1 3 nil
+~	-128	t.x	2 1 2 nil	1 2 nil
+~	-128	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+~	-128	0	1 2 1 2 nil	3 nil
+~	-128	0.0	1 2 1 2 nil	3 nil
+~	-128	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+~	127	a	1 3 2 1 3 nil	1 2 1 3 nil
+~	127	u	3 1 3 nil	1 3 nil
+~	127	g	2 1 2 nil	1 2 nil
+~	127	t.x	1 2 1 2 nil	1 2 nil
+~	127	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+~	127	0	1 2 1 2 nil	3 nil
+~	127	0.0	1 2 1 2 nil	3 nil
+~	127	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+~	128	a	3 1 3 nil	1 3 nil
+~	128	u	2 1 2 nil	1 2 nil
+~	128	g	1 2 1 2 nil	1 2 nil
+~	128	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+~	128	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+~	128	0	1 2 1 2 nil	3 nil
+~	128	0.0	1 2 1 2 nil	3 nil
+~	128	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+~	129	a	2 1 2 nil	1 2 nil
+~	129	u	1 2 1 2 nil	1 2 nil
+~	129	g	1 3 2 1 3 nil	1 2 1 3 nil
+~	129	t.x	3 1 3 nil	1 3 nil
+~	129	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+~	129	0	1 2 1 2 nil	3 nil
+~	129	0.0	1 2 1 2 nil	3 nil
+~	129	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+~	2^53|0	a	1 2 1 2 1 2 nil	1 2 1 2 1 2 nil
+~	2^53|0	u	1 3 2 3 1 3 nil	1 2 3 2 3 1 3 nil
+~	2^53|0	g	3 1 3 1 3 nil	1 3 1 3 nil
+~	2^53|0	t.x	2 1 2 1 2 nil	1 2 1 2 nil
+~	2^53|0	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+~	2^53|0	0	1 2 1 2 nil	3 nil
+~	2^53|0	0.0	1 2 1 2 nil	3 nil
+~	2^53|0	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+<<	1	a	3 1 3 nil	1 3 nil
+<<	1	u	2 1 2 nil	1 2 nil
+<<	1	g	1 2 1 2 nil	1 2 nil
+<<	1	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+<<	1	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+<<	1	0	1 2 1 2 nil	3 nil
+<<	1	0.0	1 2 1 2 nil	3 nil
+<<	1	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+<<	2.5	a	2 1 x:1: number has no integer representation	1 2 1 x:1: number has no integer representation
+<<	2.5	u	1 2 1 x:1: number has no integer representation	1 2 1 x:1: number has no integer representation
+<<	2.5	g	1 3 2 x:2: number has no integer representation	1 2 3 2 x:2: number has no integer representation
+<<	2.5	t.x	3 1 x:1: number has no integer representation	1 3 1 x:1: number has no integer representation
+<<	2.5	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+<<	2.5	0	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+<<	2.5	0.0	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+<<	2.5	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+<<	1.0	a	1 2 1 2 nil	1 2 1 2 nil
+<<	1.0	u	1 3 2 1 3 nil	1 2 3 2 1 3 nil
+<<	1.0	g	3 1 3 nil	1 3 1 3 nil
+<<	1.0	t.x	2 1 2 nil	1 2 1 2 nil
+<<	1.0	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+<<	1.0	0	1 2 1 2 nil	3 nil
+<<	1.0	0.0	1 2 1 2 nil	3 nil
+<<	1.0	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+<<	200	a	1 3 2 1 3 nil	1 2 3 2 1 3 nil
+<<	200	u	3 1 3 nil	1 3 1 3 nil
+<<	200	g	2 1 2 nil	1 2 1 2 nil
+<<	200	t.x	1 2 1 2 nil	1 2 1 2 nil
+<<	200	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+<<	200	0	1 2 1 2 nil	3 nil
+<<	200	0.0	1 2 1 2 nil	3 nil
+<<	200	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+<<	0	a	3 1 3 nil	1 3 nil
+<<	0	u	2 1 2 nil	1 2 nil
+<<	0	g	1 2 1 2 nil	1 2 nil
+<<	0	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+<<	0	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+<<	0	0	1 2 1 2 nil	3 nil
+<<	0	0.0	1 2 1 2 nil	3 nil
+<<	0	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+<<	1e300	a	2 1 x:1: number has no integer representation	1 2 1 x:1: number has no integer representation
+<<	1e300	u	1 2 1 x:1: number has no integer representation	1 2 1 x:1: number has no integer representation
+<<	1e300	g	1 3 2 x:2: number has no integer representation	1 2 3 2 x:2: number has no integer representation
+<<	1e300	t.x	3 1 x:1: number has no integer representation	1 3 1 x:1: number has no integer representation
+<<	1e300	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+<<	1e300	0	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+<<	1e300	0.0	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+<<	1e300	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+<<	-128	a	1 2 1 2 nil	1 2 1 2 nil
+<<	-128	u	1 3 2 1 3 nil	1 2 3 2 1 3 nil
+<<	-128	g	3 1 3 nil	1 3 1 3 nil
+<<	-128	t.x	2 1 2 nil	1 2 1 2 nil
+<<	-128	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+<<	-128	0	1 2 1 2 nil	3 nil
+<<	-128	0.0	1 2 1 2 nil	3 nil
+<<	-128	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+<<	127	a	1 3 2 1 3 nil	1 2 1 3 nil
+<<	127	u	3 1 3 nil	1 3 nil
+<<	127	g	2 1 2 nil	1 2 nil
+<<	127	t.x	1 2 1 2 nil	1 2 nil
+<<	127	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+<<	127	0	1 2 1 2 nil	3 nil
+<<	127	0.0	1 2 1 2 nil	3 nil
+<<	127	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+<<	128	a	3 1 3 nil	1 3 1 3 nil
+<<	128	u	2 1 2 nil	1 2 1 2 nil
+<<	128	g	1 2 1 2 nil	1 2 1 2 nil
+<<	128	t.x	1 3 2 1 3 nil	1 2 3 2 1 3 nil
+<<	128	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+<<	128	0	1 2 1 2 nil	3 nil
+<<	128	0.0	1 2 1 2 nil	3 nil
+<<	128	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+<<	129	a	2 1 2 nil	1 2 1 2 nil
+<<	129	u	1 2 1 2 nil	1 2 1 2 nil
+<<	129	g	1 3 2 1 3 nil	1 2 3 2 1 3 nil
+<<	129	t.x	3 1 3 nil	1 3 1 3 nil
+<<	129	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+<<	129	0	1 2 1 2 nil	3 nil
+<<	129	0.0	1 2 1 2 nil	3 nil
+<<	129	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+<<	2^53|0	a	1 2 1 2 1 2 nil	1 2 1 2 1 2 nil
+<<	2^53|0	u	1 3 2 3 1 3 nil	1 2 3 2 3 1 3 nil
+<<	2^53|0	g	3 1 3 1 3 nil	1 3 1 3 nil
+<<	2^53|0	t.x	2 1 2 1 2 nil	1 2 1 2 nil
+<<	2^53|0	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+<<	2^53|0	0	1 2 1 2 nil	3 nil
+<<	2^53|0	0.0	1 2 1 2 nil	3 nil
+<<	2^53|0	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+>>	1	a	3 1 3 nil	1 3 nil
+>>	1	u	2 1 2 nil	1 2 nil
+>>	1	g	1 2 1 2 nil	1 2 nil
+>>	1	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+>>	1	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+>>	1	0	1 2 1 2 nil	3 nil
+>>	1	0.0	1 2 1 2 nil	3 nil
+>>	1	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+>>	2.5	a	2 1 x:1: number has no integer representation	1 2 1 x:1: number has no integer representation
+>>	2.5	u	1 2 1 x:1: number has no integer representation	1 2 1 x:1: number has no integer representation
+>>	2.5	g	1 3 2 x:2: number has no integer representation	1 2 3 2 x:2: number has no integer representation
+>>	2.5	t.x	3 1 x:1: number has no integer representation	1 3 1 x:1: number has no integer representation
+>>	2.5	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+>>	2.5	0	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+>>	2.5	0.0	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+>>	2.5	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+>>	1.0	a	1 2 1 2 nil	1 2 1 2 nil
+>>	1.0	u	1 3 2 1 3 nil	1 2 3 2 1 3 nil
+>>	1.0	g	3 1 3 nil	1 3 1 3 nil
+>>	1.0	t.x	2 1 2 nil	1 2 1 2 nil
+>>	1.0	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+>>	1.0	0	1 2 1 2 nil	3 nil
+>>	1.0	0.0	1 2 1 2 nil	3 nil
+>>	1.0	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+>>	200	a	1 3 2 1 3 nil	1 2 3 2 1 3 nil
+>>	200	u	3 1 3 nil	1 3 1 3 nil
+>>	200	g	2 1 2 nil	1 2 1 2 nil
+>>	200	t.x	1 2 1 2 nil	1 2 1 2 nil
+>>	200	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+>>	200	0	1 2 1 2 nil	3 nil
+>>	200	0.0	1 2 1 2 nil	3 nil
+>>	200	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+>>	0	a	3 1 3 nil	1 3 nil
+>>	0	u	2 1 2 nil	1 2 nil
+>>	0	g	1 2 1 2 nil	1 2 nil
+>>	0	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+>>	0	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+>>	0	0	1 2 1 2 nil	3 nil
+>>	0	0.0	1 2 1 2 nil	3 nil
+>>	0	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+>>	1e300	a	2 1 x:1: number has no integer representation	1 2 1 x:1: number has no integer representation
+>>	1e300	u	1 2 1 x:1: number has no integer representation	1 2 1 x:1: number has no integer representation
+>>	1e300	g	1 3 2 x:2: number has no integer representation	1 2 3 2 x:2: number has no integer representation
+>>	1e300	t.x	3 1 x:1: number has no integer representation	1 3 1 x:1: number has no integer representation
+>>	1e300	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+>>	1e300	0	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+>>	1e300	0.0	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+>>	1e300	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+>>	-128	a	1 2 1 2 nil	1 2 1 2 nil
+>>	-128	u	1 3 2 1 3 nil	1 2 3 2 1 3 nil
+>>	-128	g	3 1 3 nil	1 3 1 3 nil
+>>	-128	t.x	2 1 2 nil	1 2 1 2 nil
+>>	-128	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+>>	-128	0	1 2 1 2 nil	3 nil
+>>	-128	0.0	1 2 1 2 nil	3 nil
+>>	-128	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+>>	127	a	1 3 2 1 3 nil	1 2 1 3 nil
+>>	127	u	3 1 3 nil	1 3 nil
+>>	127	g	2 1 2 nil	1 2 nil
+>>	127	t.x	1 2 1 2 nil	1 2 nil
+>>	127	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+>>	127	0	1 2 1 2 nil	3 nil
+>>	127	0.0	1 2 1 2 nil	3 nil
+>>	127	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+>>	128	a	3 1 3 nil	1 3 nil
+>>	128	u	2 1 2 nil	1 2 nil
+>>	128	g	1 2 1 2 nil	1 2 nil
+>>	128	t.x	1 3 2 1 3 nil	1 2 1 3 nil
+>>	128	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+>>	128	0	1 2 1 2 nil	3 nil
+>>	128	0.0	1 2 1 2 nil	3 nil
+>>	128	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+>>	129	a	2 1 2 nil	1 2 1 2 nil
+>>	129	u	1 2 1 2 nil	1 2 1 2 nil
+>>	129	g	1 3 2 1 3 nil	1 2 3 2 1 3 nil
+>>	129	t.x	3 1 3 nil	1 3 1 3 nil
+>>	129	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+>>	129	0	1 2 1 2 nil	3 nil
+>>	129	0.0	1 2 1 2 nil	3 nil
+>>	129	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+>>	2^53|0	a	1 2 1 2 1 2 nil	1 2 1 2 1 2 nil
+>>	2^53|0	u	1 3 2 3 1 3 nil	1 2 3 2 3 1 3 nil
+>>	2^53|0	g	3 1 3 1 3 nil	1 3 1 3 nil
+>>	2^53|0	t.x	2 1 2 1 2 nil	1 2 1 2 nil
+>>	2^53|0	1e300	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+>>	2^53|0	0	1 2 1 2 nil	3 nil
+>>	2^53|0	0.0	1 2 1 2 nil	3 nil
+>>	2^53|0	2.5	1 2 1 x:1: number has no integer representation	3 2 x:2: number has no integer representation
+-- hook_lines.lua --
+local function tr(n,src) local f=assert(load(src)) local o={} debug.sethook(function(_,l) o[#o+1]=l end,"l") f(1,2) debug.sethook() o[#o]=nil print(n..": "..table.concat(o," ")) end
+CL=setmetatable({},{__close=load"local x"})
+tr("while+if false","local v=0\nwhile v<2 do v=v+1\n local x\n if v==9 then\n  x=1\n end\nend\nv=1\nv=2\n")
+tr("for+if false","local v=0\nfor i=1,2 do v=v+1\n local x\n if v==9 then\n  x=1\n end\nend\nv=1\nv=2\n")
+tr("close do","local a=...\ndo local c <close> = CL\n a=2\n a=(0 and a)\nend\na=3\na=4\n")
+tr("close do2","local a=...\ndo local c <close> = CL\n a=2\nend\na=3\na=4\n")
+tr("if do else","local a,b=...\nif a then\n do\n  local c <close> = CL\n  b=2\n end\nelse\n b=3\nend\na=4\na=5\n")
+tr("if do else2","local a,b=...\nif a then\n do\n  local c = CL\n  b=2\n end\nelse\n b=3\nend\na=4\na=5\n")
+tr("if if else","local a,b=...\nif a then\n if b==9 then\n  b=2\n end\nelse\n b=3\nend\na=4\na=5\n")
+tr("repeat","local a=0\nrepeat\n a=a+1\n local z=a\nuntil z>2\na=4\na=5\n")
+tr("goto","local a=0\n::x::\na=a+1\nif a<3 then\n goto x\nend\na=4\na=5\n")
+tr("while captured","local a=0\nwhile a<2 do\n local z=a\n F=function() return z end\n a=a+1\nend\na=4\na=5\n")
+tr("while end if","local v=0\nwhile v<2 do v=v+1\n if v==9 then\n  A=v or 0\n end\nend\nv=1\nv=2\n")
+tr("orval","local a,b=...\na=b or\n 0\na=not\n b\na={\n1,\nb}\na=4\n")
+tr("callml","local a,b=...\nprint(\n)\na=tostring(\nb\n)\na=4\na=5\n")
+-- hook_lines.out --
+while+if false: 1 2 3 4 2 3 4 2 8
+for+if false: 1 2 3 4 2 2 3 4 2 8
+close do: 1 2 3 4 1 6
+close do2: 1 2 3 1 5
+if do else: 1 2 4 5 1 6 10
+if do else2: 1 2 4 5 6 10
+if if else: 1 2 3 9
+repeat: 1 3 4 5 3 4 5 3 4 5 6
+goto: 1 3 4 5 3 4 5 3 4 7
+while captured: 1 2 3 4 5 2 3 4 5 2 7
+while end if: 1 2 3 2 3 2 7
+orval: 1 2 5 6 7 8
+
+callml: 1 2 4 6 4 6 7
+-- hook_lines_more.lua --
+local function tr(n, src)
+  local f, o = assert(load(src)), {}
+  debug.sethook(function(_, l) o[#o + 1] = l end, "l") f(1, 2, {x = 1}) debug.sethook()
+  o[#o] = nil print(n .. ": " .. table.concat(o, " "))
+end
+tr("for name", "local a\nfor\ni=1,2 do\n a=i\nend\na=1\n")
+tr("gen for", "local a\nfor k in next,{1,2} do\n a=k\nend\na=1\n")
+tr("gen for 0", "local a\nfor k in next,{} do\n a=k\nend\na=1\n")
+tr("gen for break", "local a\nfor k in pairs{1,2} do\n a=k\n if a then\n  break\n end\nend\na=1\n")
+tr("gen for lines", "local a\nfor k in\n next,\n {1}\ndo\n a=k\nend\na=1\n")
+tr("and", "local a,b=...\nif a\n and\n b\nthen\n a=1\nend\n")
+tr("until", "local a=0\nrepeat\n a=a+1\nuntil a\n >\n 1\n and\n a\na=1\n")
+tr("args", "local a,b=...\nprint(\n a\n ,\n b\n )\na=\n select(\n 1\n ,\n b\n )\na=1\n")
+tr("not", "local a,b=...\na=\n not\n b\na=\n not\n (a\n and\n b)\na=1\n")
+tr("table", "local a,b=...\na=\n {\n b\n ,\n x=\n b\n ,\n 1\n }\na=1\n")
+tr("vararg", "local a,b=...\na=\n ...\na=1\n")
+tr("field", "local a,b,t=...\na=\n t\n .\n x\na=t[\n b\n ]\na=1\n")
+tr("compare", "local a,b=...\na=\n a\n <\n b\na=1\n")
+tr("nil fill", "local a,b,c\na,b=\n 1\n\nlocal d\n ,e\n =\n 1\na=1\n")
+tr("first jump", "local function f()\n if true then\n else\n  return 1\n end\n return 2\nend\nlocal a=f()\na=1\n")
+-- hook_lines_more.out --
+for name: 1 3 4 2 4 2
+gen for: 1 2 3 2 3 2 4
+gen for 0: 1 2 4
+gen for break: 1 2 3 4 5
+gen for lines: 1 3 4 5 6 3 7
+and: 1 3 4 6
+until: 1 3 6 3 6 8
+1	2
+args: 1 2 4 6 2 8 10 12 8 12
+not: 1 4 8 9
+table: 1 2 5 7 10
+vararg: 1 2
+field: 1 5 8
+compare: 1 5
+nil fill: 1 3 8
+first jump: 7 8 2 6
+-- inheritance.lua --
+local Animal={} Animal.__index=Animal function Animal.new(n) return setmetatable({name=n},Animal) end function Animal:speak() return self.name.." makes a sound" end function Animal:id() return "A:"..self.name end
+local Dog=setmetatable({},{__index=Animal}) Dog.__index=Dog Dog.__tostring=function(s) return "Dog<"..s.name..">" end function Dog.new(n) local o=Animal.new(n) return setmetatable(o,Dog) end function Dog:speak() return Animal.speak(self)..": woof" end
+local d=Dog.new("Rex") print(d:speak(),d:id(),tostring(d)) print(d) print(getmetatable(d)==Dog,rawequal(d.id,Animal.id)) print(pcall(function() return d:fly() end))
+-- inheritance.out --
+Rex makes a sound: woof	A:Rex	Dog<Rex>
+Dog<Rex>
+true	true
+false	inheritance.lua:3: attempt to call a nil value (method 'fly')
+-- int_divmod.lua --
+for _,a in ipairs{7,-7,0,7.0,-7.5} do
+ for _,b in ipairs{3,-3,2.5,-2.5} do print(a,b,a//b,a%b,a/b) end
+end
+print(pcall(function() return 1//0 end))
+print(pcall(function() return 1%0 end))
+print(1//0.0,-1//0.0,1%math.huge,-1%math.huge,1%-math.huge,-1%-math.huge)
+print(0.0/0.0 ~= 0.0/0.0, 5.3%-math.huge, -0.0, 0.0, -0.0==0.0, 1/-0.0)
+print(-6%-6.0, 6%-6.0, -5.0//0.3)
+-- int_divmod.out --
+7	3	2	1	2.3333333333333335
+7	-3	-3	-2	-2.3333333333333335
+7	2.5	2.0	2.0	2.8
+7	-2.5	-3.0	-0.5	-2.8
+-7	3	-3	2	-2.3333333333333335
+-7	-3	2	-1	2.3333333333333335
+-7	2.5	-3.0	0.5	-2.8
+-7	-2.5	2.0	-2.0	2.8
+0	3	0	0	0.0
+0	-3	0	0	-0.0
+0	2.5	0.0	0.0	0.0
+0	-2.5	-0.0	0.0	-0.0
+7.0	3	2.0	1.0	2.3333333333333335
+7.0	-3	-3.0	-2.0	-2.3333333333333335
+7.0	2.5	2.0	2.0	2.8
+7.0	-2.5	-3.0	-0.5	-2.8
+-7.5	3	-3.0	1.5	-2.5
+-7.5	-3	2.0	-1.5	2.5
+-7.5	2.5	-3.0	-0.0	-3.0
+-7.5	-2.5	3.0	-0.0	3.0
+false	int_divmod.lua:4: attempt to divide by zero
+false	int_divmod.lua:5: attempt to perform 'n%0'
+inf	-inf	1.0	inf	-inf	-1.0
+true	-inf	-0.0	0.0	true	-inf
+-0.0	0.0	-17.0
+-- int_float_compare.lua --
+print(1==1.0,math.maxinteger+0.0==math.maxinteger,math.maxinteger<math.maxinteger+0.0,2^53==2^53+1)
+print((2^53|0)+1==2^53,(2^53|0)+1>2^53,math.mininteger<=-2^63,math.mininteger<-2^63,math.maxinteger<2^63)
+local nan=0/0
+print(1<nan,1>nan,1<=nan,nan==nan,nan~=nan,math.huge>math.maxinteger,-math.huge<math.mininteger)
+print(math.ult(1,-1),math.ult(-1,1),"a"<"b","a"<"B","Z"<"a",""<"a","a\0b"<"a\0c","a"<"a\0","10"<"9")
+print(1<1.5,2>1.5,1<=1.0,-1>=-1.5)
+-- int_float_compare.out --
+true	false	true	true
+false	true	true	false	true
+false	false	false	false	true	true	true
+true	false	true	false	true	true	true	true	true
+true	true	true	true
+-- int_overflow.lua --
+print(math.maxinteger+1==math.mininteger, math.mininteger-1, math.maxinteger*2)
+print(-math.mininteger, math.mininteger*-1, math.mininteger//-1, math.mininteger%-1)
+print(math.abs(math.mininteger), 0x7fffffffffffffff, 0xffffffffffffffff, 0x1ffffffffffffffff)
+print(9223372036854775807, 9223372036854775808, -9223372036854775808)
+print(1<<63, 1<<64, 1>>1, -1>>1, -1>>63, -1>>64, 1<<-1, 2>>-1, ~0, ~5, 5~3, 5&3, 5|3)
+print(1<<math.mininteger, 1<<math.maxinteger, 3>>math.mininteger)
+-- int_overflow.out --
+true	9223372036854775807	-2
+-9223372036854775808	-9223372036854775808	-9223372036854775808	0
+-9223372036854775808	9223372036854775807	-1	-1
+9223372036854775807	9.2233720368547758e+18	-9.2233720368547758e+18
+-9223372036854775808	0	0	9223372036854775807	1	0	0	4	-1	-6	6	1	7
+0	0	0
+-- integer_keys.lua --
+local t={} for i=-3,3 do t[i]=i end print(t[-3],t[0],t[3],#t) t={[1]=1,[2.0]=2,[3]=3} print(#t,t[2]) t["1"]="s" print(t[1],t["1"]) t[math.maxinteger]="max" t[math.mininteger]="min" print(t[math.maxinteger],t[math.mininteger],t[2^63],t[-2^63]) local r={} for i=10,1,-1 do r[i]=i end print(#r,table.concat(r," ")) r={n=1,10,20,m=2,30} print(#r,r[3],r.n,r.m) t[true]=1 t[false]=2 t[print]=3 t[1.5]=4 print(t[true],t[false],t[print],t[1.5],t[3/2])
+-- integer_keys.out --
+-3	0	3	3
+3	2
+1	s
+max	min	nil	min
+10	1 2 3 4 5 6 7 8 9 10
+3	30	1	2
+1	2	3	4	4
+-- load_env.lua --
+print(load("return 1+1")()) print(load("return ...","c")(5,6)) local env={y=3} print(load("x=y+1 return x","c","t",env)(),env.x,x) print(load("syntax error here")) print(load("return","=name")()) print(load("x=","=name")) print(load("x=","@file.lua")) print(load("x=","line1\nline2")) print(load("x=",("z"):rep(100))) print(load("x=","@"..("z"):rep(100))) print(load("x=","="..("z"):rep(100)))
+local p={"return ","1","+2",nil} local i=0 print(load(function() i=i+1 return p[i] end)()) print(load(function() return 5==5 and {} end)) print(pcall(load,function() error("rd",0) end)) print(load("\27Lua","b","t")) print(load("return 1","t","b")) local f=load(string.dump(function(a) return a*2 end),"d","b") print(f(21)) print(load(string.dump(load"return 1"),"d","t"))
+do local _ENV={print=print} a=1 print(a,_ENV.a) end print(a) local function sb() local _ENV<const> ={v=9} return v end print(sb()) print(_G._G==_G,_ENV==_G,_VERSION) print(pcall(load("local _ENV=nil; return x")))print(#string.dump(function() end)>10) print(load("#!shebang\nreturn 1"))
+-- load_env.out --
+2
+5	6
+4	4	nil
+nil	[string "syntax error here"]:1: syntax error near 'error'
+
+nil	name:1: unexpected symbol near <eof>
+nil	file.lua:1: unexpected symbol near <eof>
+nil	[string "line1..."]:1: unexpected symbol near <eof>
+nil	[string "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz..."]:1: unexpected symbol near <eof>
+nil	...zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz:1: unexpected symbol near <eof>
+nil	zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz:1: unexpected symbol near <eof>
+3
+nil	load_env.lua:2: reader function must return a string
+stack traceback:
+	[C]: in global 'load'
+	load_env.lua:2: in main chunk
+	[C]: in ?
+true	nil	rd
+nil	attempt to load a binary chunk (mode is 't')
+nil	attempt to load a text chunk (mode is 'b')
+42
+nil	attempt to load a binary chunk (mode is 't')
+1	1
+nil
+9
+true	true	Lua 5.5
+false	[string "local _ENV=nil; return x"]:1: attempt to index a nil value (local '_ENV')
+true
+nil	[string "#!shebang..."]:1: unexpected symbol near '#'
+-- load_reader.lua --
+local n=0
+print(load(function() n=n+1 if n>3e6 then return nil end return "local x = 1 " end))
+print(n)
+n=0
+print(load(function() n=n+1 if n>3e6 then return nil end return "x = = " end)) print(n)
+n=0
+print(load(function() n=n+1 if n==1 then return "x = 1 " elseif n==2 then return " x = = 1 " elseif n==3 then error("late") end return "" end)) print(n)
+-- load_reader.out --
+nil	(load):1: too many local variables (limit is 200) in main function near 'local'
+202
+nil	(load):1: unexpected symbol near '='
+1
+nil	(load):1: unexpected symbol near '='
+2
+-- logic_values.lua --
+local function f(...) return ... end print(nil or 1,false or nil,1 and nil,0 and "zero is true","" and "empty is true",nil and 1 or 2) print((f(1,2)) or 3,f(nil) or f(4,5),f(1,2) and f(6,7)) local a=nil local b=a and a.x or "def" print(b) print(not 0,not "",not nil,not not 1) local x=false x=x or 5 print(x,1<2 and 2<3,1>2 or 3>2,(1>2)==false) print(1 and 2 or error"no",false and error"no") local n=0 local function se(v) n=n+1 return v end local _=se(false) and se(true) or se(3) print(n)
+-- logic_values.out --
+1	nil	nil	zero is true	empty is true	2
+1	4	6
+def
+false	false	true	true
+5	true	true	true
+2	false
+2
+-- lua55_features.lua --
+-- Lua 5.5 language and standard library features
+local print, pcall, assert, load = print, pcall, assert, load
+print(_VERSION)
+
+-- 1. Contextual 'global' keyword and declarations
+do
+  local global = 10
+  global = global + 5
+  local t = {global = global}
+  print("ctx_global", global, t.global)
+end
+
+do
+  local _ENV = {}
+  global x = 1
+  global y
+  y = 2
+  global <const> c = 3
+  print("global_env", _ENV.x, _ENV.y, _ENV.c, x + y + c)
+
+  local ok1, err1 = pcall(function()
+    local _ENV = {x = 1}
+    return assert(load("global x = 2", "=g", "t", _ENV))()
+  end)
+  print("redef", ok1, err1)
+
+  local ok2, err2 = pcall(function()
+    local _ENV = {b = 1}
+    return assert(load("global a, b = 10, 20", "=g", "t", _ENV))()
+  end)
+  print("redef_multi", ok2, err2)
+end
+
+do
+  local _ENV = {}
+  global function gf(a, b) return a * b end
+  print("global_fn", _ENV.gf(6, 7))
+end
+
+for _, bad in ipairs({
+  "global none; y = 1",
+  "global <const> *; y = 1",
+  "global <const> a = 1; a = 2",
+  "global <close> a = 1",
+  "global a; do global b end; return b",
+  "local <const> a, b = 1, 2; b = 3",
+}) do
+  local fn, err = load(bad, "=g")
+  print("cerr", fn == nil, err)
+end
+
+do
+  local _ENV = {}
+  global a
+  do
+    global <const> *
+    a = 42
+  end
+  print("wild_shadow", a, _ENV.a)
+end
+
+-- 2. Named vararg tables
+local function va(first, ...args)
+  local n = args.n
+  local s = select("#", ...)
+  args[1] = (args[1] or 0) + 100
+  args.extra = "ok"
+  return first, n, s, args[1], args[2], args[3], args.extra
+end
+print("named_va", va("head", 10, nil, 30))
+print("va_const", load("local function f(...a) a = {} end", "=v"))
+
+-- 3. Read-only for-loop control variables
+print("num_for_const", load("for i = 1, 3 do i = 2 end", "=f"))
+print("gen_for_const1", load("for k, v in pairs({}) do k = 2 end", "=f"))
+local ok_v2 = load("for k, v in pairs({a=1}) do v = v + 1 end", "=f")
+print("gen_for_mut2", ok_v2 ~= nil)
+
+-- 4. table.create
+local tc = table.create(10, 4)
+print("table_create", type(tc), #tc, next(tc))
+print("table_create_err1", pcall(table.create))
+print("table_create_err2", pcall(table.create, -1))
+print("table_create_err3", pcall(table.create, 0, -1))
+
+-- 5. utf8.offset returns (start, end)
+local u = "a\u{3042}b"
+print("utf8_1", utf8.offset(u, 1, 1))
+print("utf8_2", utf8.offset(u, 2, 1))
+print("utf8_3", utf8.offset(u, 3, 1))
+print("utf8_4", utf8.offset(u, 4, 1))
+print("utf8_0", utf8.offset(u, 0, 3))
+print("utf8_neg", utf8.offset(u, -2, 6))
+
+-- 6. collectgarbage("param", ...)
+print("gc_pause", collectgarbage("param", "pause", 300), collectgarbage("param", "pause"))
+print("gc_neg", collectgarbage("param", "pause", -5), collectgarbage("param", "pause"))
+print("gc_bad_param", pcall(collectgarbage, "param", "bogus"))
+print("gc_old_opt", pcall(collectgarbage, "setpause", 200))
+
+-- 7. __call chain limit 15
+local f0 = function() return "done" end
+for _, depth in ipairs({15, 16}) do
+  local cur = f0
+  for i = 1, depth do cur = setmetatable({}, {__call = cur}) end
+  print("call_chain", depth, pcall(cur))
+end
+
+-- 8. __le no longer falls back to not (b < a)
+local mt_lt = {__lt = function(a, b) return a.v < b.v end}
+local a, b = setmetatable({v = 1}, mt_lt), setmetatable({v = 2}, mt_lt)
+print("lt_only", a < b, pcall(function() return a <= b end))
+
+-- 9. pairs returns 4 values
+print("pairs_n", select("#", pairs({})))
+print("pairs_meta_n", select("#", pairs(setmetatable({}, {__pairs = function() return next, {}, nil, nil end}))))
+
+-- 10. error(nil) -> <no error object> & coroutine.close self
+print("err_nil", pcall(error, nil))
+print("assert_nil", pcall(assert, false, nil))
+print("co_close_main", pcall(coroutine.close, coroutine.running()))
+local co = coroutine.create(function()
+  local x <close> = setmetatable({}, {__close = function() print("co_tbc_closed") end})
+  coroutine.close(coroutine.running())
+  print("unreachable")
+end)
+print("co_close_self", coroutine.resume(co), coroutine.status(co))
+
+-- 11. Float round-trip decimal formatting
+print("floats", tostring(1/3), tostring(math.pi), tostring(1e14), tostring(1e15 + 0.5), tostring(2.0^53))
+-- lua55_features.out --
+Lua 5.5
+ctx_global	15	15
+global_env	1	2	3	6
+redef	false	g:1: global 'x' already defined
+redef_multi	false	g:1: global 'b' already defined
+global_fn	42
+cerr	true	g:1: variable 'y' not declared
+cerr	true	g:1: attempt to assign to const variable 'y'
+cerr	true	g:1: attempt to assign to const variable 'a'
+cerr	true	g:1: global variables cannot be to-be-closed
+cerr	true	g:1: variable 'b' not declared
+cerr	true	g:1: attempt to assign to const variable 'b'
+wild_shadow	42	42
+named_va	head	3	3	110	nil	30	ok
+va_const	nil	v:1: attempt to assign to const variable 'a'
+num_for_const	nil	f:1: attempt to assign to const variable 'i'
+gen_for_const1	nil	f:1: attempt to assign to const variable 'k'
+gen_for_mut2	true
+table_create	table	0	nil
+table_create_err1	false	bad argument #1 to 'table.create' (number expected, got no value)
+table_create_err2	false	bad argument #1 to 'table.create' (out of range)
+table_create_err3	false	bad argument #2 to 'table.create' (out of range)
+utf8_1	1	1
+utf8_2	2	4
+utf8_3	5	5
+utf8_4	6	6
+utf8_0	2	4
+utf8_neg	2	4
+gc_pause	250	300
+gc_neg	300	300
+gc_bad_param	false	bad argument #2 to 'collectgarbage' (invalid option 'bogus')
+gc_old_opt	false	bad argument #1 to 'collectgarbage' (invalid option 'setpause')
+call_chain	15	true	done
+call_chain	16	false	'__call' chain too long
+lt_only	true	false	lua55_features.lua:112: attempt to compare two table values
+pairs_n	4
+pairs_meta_n	4
+err_nil	false	<no error object>
+assert_nil	false	<no error object>
+co_close_main	false	cannot close main thread
+co_tbc_closed
+co_close_self	true	dead
+floats	0.33333333333333331	3.1415926535897931	100000000000000.0	1000000000000000.5	9007199254740992.0
+-- many_constants.lua --
+local s={"local t={"} for i=1,70000 do s[#s+1]=i..".5," end s[#s+1]="} return #t,t[1],t[300],t[70000]" print(load(table.concat(s))()) s={"local x=0 "} for i=1,5000 do s[#s+1]="if x=="..i.." then x=x+"..i.." end " end s[#s+1]="return x" print(load(table.concat(s))()) s={"return {"} for i=1,1000 do s[#s+1]="k"..i.."='v"..i.."'," end s[#s+1]="}" local t=load(table.concat(s))() print(t.k1,t.k256,t.k257,t.k1000) print(select('#',table.unpack({},1,250)),#{table.unpack({},1,0)}) local function many(...) return select('#',...) end print(many(table.unpack(t,1,10000)))
+-- many_constants.out --
+70000	1.5	300.5	70000.5
+0
+v1	v256	v257	v1000
+250	0
+10000
+-- math_lib.lua --
+print(math.floor(3.7),math.floor(-3.7),math.ceil(3.2),math.ceil(-3.2),math.floor(5),math.floor(1e100),math.floor(2^62)) print(math.max(1,2.5),math.max(2,2.0),math.min(1,1.0),math.min(3)) print(math.sqrt(16),math.exp(0),math.log(8,2),math.log(100,10),math.log(1),math.sin(0),math.cos(0),math.pi,math.log(27,3)) print(math.fmod(7,3),math.fmod(-7,3),math.fmod(7,-3),math.fmod(-6.5,4),math.fmod(5,math.huge),pcall(math.fmod,1,0)) print(math.fmod(1,0.0)~=math.fmod(1,0.0),math.fmod(math.mininteger,-1)) print(math.modf(3.7),math.modf(-3.7)) print(math.modf(5),math.modf(1/0),math.modf(-1/0)) print(math.tointeger(3.0),math.tointeger(3.5),math.tointeger("8"),math.tointeger("x"),math.tointeger(2^63),math.tointeger({})) print(math.abs(-5),math.abs(-5.5),math.abs(-0.0),math.deg(math.pi),math.rad(180)) print(math.huge,-math.huge,math.maxinteger,math.mininteger,math.type(1),math.type(1.0),math.type("1"),math.type(nil)) math.randomseed(1) local ok=true for i=1,1000 do local a,b,c=math.random(),math.random(5),math.random(-3,3) ok=ok and a>=0 and a<1 and b>=1 and b<=5 and c>=-3 and c<=3 end print(ok,math.random(3,3),math.type(math.random(0))) print(math.atan(1,1)==math.pi/4,math.atan(0,-1)==math.pi,math.acos(1),math.asin(0),math.tan(0))
+-- math_lib.out --
+3	-4	4	-3	5	1e+100	4611686018427387904
+2.5	2	1	3
+4.0	1.0	3.0	2.0	0.0	0.0	1.0	3.1415926535897931	3.0
+1	-1	1	-2.5	5.0	false	bad argument #2 to 'math.fmod' (zero)
+true	0
+3	-3	-0.70000000000000018
+5	inf	-inf	0.0
+3	nil	8	nil	nil	nil
+5	5.5	0.0	180.0	3.1415926535897931
+inf	-inf	9223372036854775807	-9223372036854775808	integer	float	nil	nil
+true	3	integer
+true	true	0.0	0.0	0.0
+-- metamethod_bool_paths.lua --
+local L=setmetatable({},{__lt=function() return false end,__le=function() return true end,__eq=function() return false end}) local M=setmetatable({},getmetatable(L)) local function b(x) if x then return "T" end return "F" end print(b(L<1),b(L>1),b(L<=1),b(L>=1),b(1<L),b(1.5>=L),b(L==M),b(L~=M),b(not(L<=M)),L<M and 1 or 2,L<=M and 1 or 2) while L<M do print"never" end local i=0 repeat i=i+1 until L<=M print(i) print(L==L,L~=L,L==nil,L~=nil)
+-- metamethod_bool_paths.out --
+F	F	T	T	F	T	F	T	F	2	1
+1
+true	false	false	true
+-- method_calls.lua --
+local o={n=0} function o:add(k,...) self.n=self.n+k+select('#',...) return self end print(o:add(1):add(2,nil,nil):add(3).n) o.sub={deep={}} function o.sub.deep:m(x) return self==o.sub.deep,x end print(o.sub.deep:m"s") print(("%d-%s"):format(5,"x"),#("abc"):rep(2)) local s="str" print(s:upper():lower():len()) print(pcall(function() return o:nomethod() end)) print(pcall(function() return (5):x() end)) print(pcall(function() local n n:foo() end))
+-- method_calls.out --
+8
+true	s
+5-x	6
+3
+false	method_calls.lua:1: attempt to call a nil value (method 'nomethod')
+false	method_calls.lua:1: attempt to index a number value
+false	method_calls.lua:1: attempt to index a nil value (local 'n')
+-- number_conv.lua --
+print("10"+5,"0x10"+0,"1e1"+0," 10 "+1,"10"*"2","3"//"2","3.0"+1,10 ..20)
+print(tonumber("  0x1p4  "),tonumber("1e"),tonumber(""),tonumber(" "),tonumber("0x"),tonumber("1 2"),tonumber("1_0"))
+print(tonumber("10",2),tonumber("zz",36),tonumber("-ff",16),tonumber("8",8),tonumber("7fffffffffffffff",16),tonumber("1.0",10))
+print(tonumber("inf"),tonumber("nan"),tonumber("0x1.8"),tonumber("1e+5"),tonumber("5."),tonumber(".5"),tonumber("."),tonumber("\t7\n"))
+print(tonumber("9223372036854775808"),tonumber("-9223372036854775808"),tonumber("-9223372036854775809"))
+print(tonumber(nil==nil and "12a"),tonumber({}),tonumber(true),pcall(tonumber))
+print(pcall(tonumber,"10",1)) print(pcall(tonumber,"10",37)) print(pcall(tonumber,10,10))
+print(pcall(function() return "10"|0 end)) print(pcall(function() return "1.5"|0 end))
+print(pcall(function() return "abc"+1 end)) print(pcall(function() return "abc"|1 end))
+print(tostring(3)=="3",tostring(3.0),3==3.0,math.type(3),math.type(3.0),math.type("3"))
+print(-"2",-"2.0",- "0x10",-"-9223372036854775808")
+-- number_conv.out --
+15	16	10.0	11	20	1	4.0	1020
+16.0	nil	nil	nil	nil	nil	nil
+2	1295	-255	nil	9223372036854775807	nil
+nil	nil	1.5	100000.0	5.0	0.5	nil	7
+9.2233720368547758e+18	-9223372036854775808	-9.2233720368547758e+18
+nil	nil	nil	false	bad argument #1 to 'tonumber' (value expected)
+false	bad argument #2 to 'tonumber' (base out of range)
+false	bad argument #2 to 'tonumber' (base out of range)
+false	bad argument #1 to 'tonumber' (string expected, got number)
+false	number_conv.lua:8: attempt to perform bitwise operation on a string value (constant '10')
+false	number_conv.lua:8: attempt to perform bitwise operation on a string value (constant '1.5')
+false	number_conv.lua:9: attempt to add a 'string' with a 'number'
+false	number_conv.lua:9: attempt to perform bitwise operation on a string value (constant 'abc')
+true	3.0	true	integer	float	nil
+-2	-2.0	-16	-9223372036854775808
+-- operators_prec.lua --
+print(1+2*3-4/2,(1+2)*3,2^-1,-3^2,2^0.5==math.sqrt(2),1 ..2 ..3,not 1==2,#"abc"+1,-"2"+1,~1+1,1|2~3&4<<1,3-2-1,2^2^3,1<2==true,"b">"a"==not false,8//3//2,7%4%2,not not nil) print(1 and nil,false==nil,nil==false,1=="1",0==-0,"1"==1) print(1<<2<<3,256>>2>>1,5~3~1,1 .."a"..2+3) local t={} print(t==t,t=={},not t) print(false and 1 or 2,nil and 1 or false)
+-- operators_prec.out --
+5.0	9	0.5	-9.0	true	123	false	4	-1	-1	3	0	256.0	true	true	1	1	false
+nil	false	false	false	true	false
+32	32	7	1a5
+true	false	false
+2	false
+-- os_io.lua --
+print(os.time{year=2020,month=1,day=1,hour=0},os.time{year=2020,month=14,day=-3,hour=12},os.date("!%Y-%m-%d %H:%M:%S",0),os.date("!%A %B %j %p %y %%",86400*40)) local d=os.date("!*t",1e9) print(d.year,d.month,d.day,d.hour,d.min,d.sec,d.wday,d.yday,d.isdst) local n={year=2021,month=13,day=32} os.time(n) print(n.year,n.month,n.day,n.hour,n.wday,n.yday) print(os.getenv("NOPE_XYZ"),type(os.clock()),type(os.time()),os.difftime(5,3)) print(os.date("!%c",0),os.date("!%x %X %D %F %T",0))
+local fn=os.tmpname() local f=assert(io.open(fn,"w")) print(io.type(f),f:write("line1\n",2," ",3.5,"\nlast")==f,f:seek("cur"),f:seek("set",2),f:seek("end")) print(f:close(),io.type(f),io.type(5),tostring(f)) print(pcall(f.write,f,"x")) for l in io.lines(fn) do io.write("[",l,"]") end print() for l in io.lines(fn,"L") do io.write("[",l,"]") end print() for a,b in io.lines(fn,1,2) do io.write(a,"|",tostring(b),";") end print() f=io.open(fn) print(f:read("l","n","n","l","a","a","l")) print(f:read(0),f:seek("set",0),f:read(0),f:read(3),f:read("n")) print(f:write("x")) f:close() f=io.open(fn,"a+") f:write("APP") f:seek("set") print(f:read("a")) f:close() f=io.open(fn,"w") f:write("0x1F -7 1e2 .5 nope 12abc") f:close() f=io.open(fn) print(f:read("n","n","n","n","n")) print(f:read("l")) print(pcall(f.read,f,"q")) f:close() io.output(fn) io.write("via default") io.close() io.output(io.stdout) io.input(fn) print(io.read("a")) io.close(io.input()) print(pcall(io.read)) io.input(io.stdin) print(os.remove(fn),io.open(fn)==nil) print(pcall(function() for l in io.lines(fn) do end end)==false) print(io.stdout:setvbuf("full"),io.stdout.seek and true)
+-- os_io.out --
+1577836800	1611835200	1970-01-01 00:00:00	Tuesday February 041 AM 70 %
+2001	9	9	1	46	40	1	252	false
+2022	2	1	12	3	32
+nil	number	number	2.0
+Thu Jan  1 00:00:00 1970	01/01/70 00:00:00 01/01/70 1970-01-01 00:00:00
+file	true	16	2	16
+true	closed file	nil	file (closed)
+false	attempt to use a closed file
+[line1][2 3.5][last]
+[line1
+][2 3.5
+][last]
+l|in;e|1
+;2| 3;.|5
+;l|as;t|nil;
+line1	2	3.5		last		nil
+nil	0		lin	nil
+nil	Bad file descriptor	9	0
+line1
+2 3.5
+lastAPP
+31	-7	100.0	0.5	nil
+nope 12abc
+false	bad argument #2 to '?' (invalid format)
+via default
+false	default input file is closed
+true	true
+true
+true	true
+-- pack_basic.lua --
+local function hex(s) return (s:gsub(".",function(c) return ("%02x"):format(c:byte()) end)) end
+print(hex(string.pack("<i4 >i4 <I2 b B",1,1,65535,-1,255))) print(hex(string.pack("<i8 >i8",-2,-2))) print(hex(string.pack("<d >f",1.5,1.5)))
+print(hex(string.pack("z s1 <s2","ab","cd","ef"))) print(hex(string.pack("<!4 b i4",1,2))) print(hex(string.pack("<!8 b Xi8 i8",1,2))) print(hex(string.pack("c5","ab"))) print(hex(string.pack("<i3 i16",-2,-3)))
+print(string.unpack("<i4","\1\0\0\0")) print(string.unpack("<I2 z s1","\255\255ab\0\2cd")) print(string.unpack("<i2","\0\0\255\255",3)) print(string.unpack("<i2","\0\0\255\255",-2)) print(string.unpack("<i16",string.pack("<i16",-3)))
+print(string.packsize("<i4 i8"),string.packsize("!8 b i8"),string.packsize("c10"),string.packsize("<b h i l j T f d n"))
+print(pcall(string.pack,"i1",200)) print(pcall(string.pack,"I1",-1)) print(pcall(string.pack,"i17",1)) print(pcall(string.pack,"z","a\0b")) print(pcall(string.unpack,"i4","abc")) print(pcall(string.packsize,"s")) print(pcall(string.pack,"y",1)) print(pcall(string.unpack,"<i16",("\255"):rep(8)..("\1"):rep(8))) print(pcall(string.pack,"!3 i4",1)) print(pcall(string.unpack,"z","abc")) print(pcall(string.pack,"c2","abc")) print(pcall(string.unpack,"i1","a",5)) print(pcall(string.pack,"Xz")) print(pcall(string.pack,"c"))
+-- pack_basic.out --
+0100000000000001ffffffff
+fefffffffffffffffffffffffffffffe
+000000000000f83f3fc00000
+61620002636402006566
+0100000002000000
+01000000000000000200000000000000
+6162000000
+fefffffdffffffffffffffffffffffffffffff
+1	5
+65535	ab	cd	9
+-1	5
+-1	5
+-3	17
+12	16	10	51
+false	bad argument #2 to 'string.pack' (integer overflow)
+false	bad argument #2 to 'string.pack' (unsigned overflow)
+false	integral size (17) out of limits [1,16]
+false	bad argument #2 to 'string.pack' (string contains zeros)
+false	bad argument #2 to 'string.unpack' (data string too short)
+false	bad argument #1 to 'string.packsize' (variable-length format)
+false	invalid format option 'y'
+false	16-byte integer does not fit into Lua Integer
+false	bad argument #1 to 'string.pack' (format asks for alignment not power of 2)
+false	bad argument #2 to 'string.unpack' (unfinished string for format 'z')
+false	bad argument #2 to 'string.pack' (string longer than given size)
+false	bad argument #3 to 'string.unpack' (initial position out of string)
+false	bad argument #1 to 'string.pack' (invalid next option for option 'X')
+false	missing size for format option 'c'
+-- pcall_error.lua --
+print(pcall(error)) print(pcall(error,nil)) print(pcall(error,"m",0)) print(pcall(error,"m",1)) print(pcall(function() error("m") end)) print(pcall(function() error("m",2) end)) local t={} print(select(2,pcall(error,t))==t) print(pcall(function() error(42) end))
+print(xpcall(function(...) return ... end,print,1,2)) print(xpcall(function() error("a",0) end,function(m) return m.."b","c" end)) print(pcall(xpcall)) print(pcall(xpcall,print)) print(pcall(pcall)) print(pcall(1)) local function lvl() error("deep",2) end local function mid()
+ lvl()
+end print(pcall(mid)) print(xpcall(function() local x=nil; x.y=1 end,function(m) return "H:"..m end)) print(pcall(assert,false)) print(pcall(assert,nil,"msg")) print(pcall(assert,false,{1}~=nil)) print(assert(1,2,3)) print(pcall(assert)) print(pcall(pcall,error,"e"))
+print(xpcall(error,function(m) return type(m) end)) print(pcall(function() local ok,e=pcall(error,"in",0) error(e.."+out",0) end))
+-- pcall_error.out --
+false	<no error object>
+false	<no error object>
+false	m
+false	m
+false	pcall_error.lua:1: m
+false	m
+true
+false	42
+true	1	2
+false	ab
+false	bad argument #2 to 'xpcall' (function expected, got no value)
+false	bad argument #2 to 'xpcall' (function expected, got no value)
+false	bad argument #1 to 'pcall' (value expected)
+false	attempt to call a number value
+false	pcall_error.lua:3: deep
+false	H:pcall_error.lua:4: attempt to index a nil value (local 'x')
+false	assertion failed!
+false	msg
+false	true
+1	2	3
+false	bad argument #1 to 'assert' (value expected)
+true	false	e
+false	nil
+false	in+out
+-- return_hook_pcall.lua --
+-- An error raised by a return hook after pcall starts returning is caught by the enclosing pcall
+local c = 0
+local function g() return 1 end
+local function f() local a, b = pcall(g) return "in", a, b end
+debug.sethook(function() c = c + 1 if c == 2 or c == 3 then error("H" .. c, 0) end end, "r")
+local a, b, d, e = pcall(f)
+debug.sethook()
+print(a, b, d, e, c)
+io.stdout:flush()
+local function r(...) return pcall(r, ...) end
+debug.sethook(function() end, "r")
+local n = select("#", r(1))
+debug.sethook()
+print(n)
+-- return_hook_pcall.out --
+false	H3	nil	nil	4
+198
+-- select_unpack.lua --
+print(select(2,table.unpack({1,2,3}))) print((select(2,"a","b","c"))) print(table.unpack({1,2,3},-1,1)) print(table.unpack({1,2,3},math.maxinteger,math.maxinteger)) print(pcall(table.unpack,{},math.mininteger,math.maxinteger)) print(table.pack().n,table.pack(nil).n,#table.pack(1,2)) local t={table.unpack({1,2,3}),table.unpack({4,5})} print(#t,table.concat(t,",")) print(select('#',nil,nil),select('#'))
+-- select_unpack.out --
+2	3
+b
+nil	nil	1
+nil
+false	too many results to unpack
+0	1	2
+3	1,4,5
+2	0
+-- shadow_scope.lua --
+local x=1 do local x=x+1 print(x) do local x=x*10 print(x) end print(x) end print(x) local x=x local function x2() return x end x=9 print(x2()) local function fact(n) return n<=1 and 1 or n*fact(n-1) end print(fact(20),fact(21),fact(25.0)) local g=function() return g end print(g()) for x=1,1 do local x="in" print(x) end do local print=function(...) print("[",...) end print(1) end y=1 local y=2 print(y,_ENV.y,_G["y"])
+-- shadow_scope.out --
+2
+20
+2
+1
+9
+2432902008176640000	-4249290049419214848	1.5511210043330986e+25
+nil
+in
+[	1
+2	1	1
+-- skipped_left_name.lua --
+-- When the LHS of `and` is always truthy (function expr) and the RHS is a local, omit the variable name in errors; include it if the LHS is a constant
+local function t(s) print((select(2, pcall(load("local v = print " .. s, "=x"))))) end
+t "return -((function() end) and v)"
+t "return -(1 and v)"
+t "return -(nil or v)"
+t "return -(false or v)"
+t "return ((function() end) and v) + 1"
+t "return (1 and v) .. 'x'"
+t "return ((function() end) and v).x.y"
+-- skipped_left_name.out --
+x:1: attempt to perform arithmetic on a function value
+x:1: attempt to perform arithmetic on a function value (local 'v')
+x:1: attempt to perform arithmetic on a function value (local 'v')
+x:1: attempt to perform arithmetic on a function value (local 'v')
+x:1: attempt to perform arithmetic on a function value
+x:1: attempt to concatenate a function value (local 'v')
+x:1: attempt to index a function value
+-- syntax_ok.lua --
+print(1--[[c]]+--[==[ ]] ]==]2) print(#"a--b") ;;; local a={1,2;3,["k"]=4,k2=5,[10]=6,} print(#a,a.k,a.k2) local function f(x) return x end print(f"s",f[[l]],#f{1,2},(f)(1)) print(2^3^2,-2^2,not nil==true,1 ..2,"a".."b"=="ab",1+2<4,2*3%4,7//2*2,1<<2+1,5&3==1 and 1 or 2) print(0xA,0Xa,1E2,0x.1,0xa.8p0,3e-2) print(1 or error"x",nil and error"x",false or nil,nil or false,1 and 2) local s={f=function(self,x) return self==s,x end} print(({f=function(self,x) return x end}):f(3)) print("\x41\z  
+   B\065\10C",'\u{7FFFFFFF}'==utf8.char(0x7FFFFFFF)) do return print"last" end
+-- syntax_ok.out --
+3
+4
+3	4	5
+s	l	2	1
+512.0	-4.0	true	12	true	true	2	6	8	1
+10	10	100.0	0.0625	10.5	0.03
+1	nil	nil	false	2
+3
+ABA
+C	true
+last
+-- tailcall.lua --
+local function loop(n) if n==0 then return "done" end return loop(n-1) end print(loop(1000000)) local e,o function e(n) if n==0 then return true end return o(n-1) end function o(n) if n==0 then return false end return e(n-1) end print(e(300001)) local t=setmetatable({},{__call=function(self,n) if n==0 then return "mt" end return self(n-1) end}) print(t(100000)) local function v(n,...) if n==0 then return ... end return v(n-1,...) end print(v(1000,1,2,3)) print(select(2,pcall(function() local function r() return 1+r() end return r() end)):match("stack overflow"))
+-- tailcall.out --
+done
+false
+mt
+1	2	3
+stack overflow
+-- upvalue_sharing.lua --
+local function mk() local a,b=1,2 return function() a,b=b,a+b return a end,function(x) a=x end,function() return a,b end end local step,set,get=mk() step() step() print(get()) set(10) print(step(),get()) local s2,_,g2=mk() print(g2())
+local fs={} for _,n in ipairs{"x","y"} do local c=0 fs[n]={inc=function() c=c+1 return n..c end,peek=function() return c end} end fs.x.inc() fs.x.inc() print(fs.x.inc(),fs.y.inc(),fs.x.peek(),fs.y.peek()) local function outer() local v=0 local function a() local function b() v=v+1 return v end return b end return a(),a() end local p,q=outer() p() print(q()) 
+local co=coroutine.wrap(function() local z=1 local f=function() z=z+1 return z end coroutine.yield(f) coroutine.yield(z) end) local f=co() f() f() print(co()) local keep do local big=5 keep=function(n) big=big+(n or 0) return big end end collectgarbage() print(keep(3),keep())
+-- upvalue_sharing.out --
+3	5
+5	5	15
+1	2
+x3	y1	3	1
+2
+3
+8	8
+-- varargs.lua --
+local function f(...) return select('#',...),... end print(f()) print(f(nil)) print(f(nil,nil)) print((f(1,2))) local function g(...) local a,b=... return a,b,... end print(g(1,2,3)) print(select(-1,1,2,3),select(2,"a","b","c")) print(select(-2,1,2,3)) print(pcall(select,0)) print(pcall(select,-5,1)) print(select(5,1,2)) local t={f(1,2),f(1,2)} print(#t) print(load("function f() return ... end")) print(#{...},...) print(select('#',table.unpack({},1,200)))
+-- varargs.out --
+0
+1	nil
+2	nil	nil
+2
+1	2	1	2	3
+3	b	c
+2	3
+false	bad argument #1 to 'select' (index out of range)
+false	bad argument #1 to 'select' (index out of range)
+
+4
+nil	[string "function f() return ... end"]:1: cannot use '...' outside a vararg function near '...'
+0
+200
+-- while_repeat.lua --
+local i=0 while true do i=i+1 if i%2==0 then goto cont end if i>7 then break end io.write(i," ") ::cont:: end print(i) repeat local done=i>12 i=i+1 until done print(i) while false do end repeat until true for a=1,3 do for b=1,3 do if b==2 then break end io.write(a,b," ") end end print() local n=5 while n>0 do n=n-1 if n==2 then return print("ret",n) end end
+-- while_repeat.out --
+1 3 5 7 9
+14
+11 21 31 
+ret	2
+-- xpcall_handler_name.lua --
+-- Unrelated to instruction fusion: the xpcall handler's own frame name must not inherit the failing instruction's metamethod name.
+-- Previously reported `in metamethod 'mod'` instead of reference Lua's `in function <...>`
+local function f(a, b) return a % b end
+print(select(2, xpcall(f, function(e) return debug.traceback(e) end, 1, 0)))
+local function h(e) return debug.traceback("tb", 1) end
+local t = setmetatable({}, {__index = function(_, k) return error(k, 0) end})
+print(select(2, xpcall(function() local a = t.x return a end, h)))
+print(select(2, xpcall(function() undefinedfunction() end, h)))
+print(select(2, xpcall(function() return #nil end, h)))
+print(select(2, xpcall(function(a) return a // 0 end, h, 1)))
+print(select(2, xpcall(function(a) return 7 % a end, h, 0)))
+print(select(2, xpcall(function(a) return a % 2 end, h, {})))
+print(select(2, xpcall(function(a) return a < 2 end, h, {})))
+print(select(2, xpcall(function(a) return a .. "x" end, h, {})))
+print(select(2, xpcall(function(a) return a & 1.5 end, h, 1)))
+-- xpcall_handler_name.out --
+xpcall_handler_name.lua:3: attempt to perform 'n%0'
+stack traceback:
+	xpcall_handler_name.lua:4: in function <xpcall_handler_name.lua:4>
+	xpcall_handler_name.lua:3: in function <xpcall_handler_name.lua:3>
+	[C]: in global 'xpcall'
+	xpcall_handler_name.lua:4: in main chunk
+	[C]: in ?
+tb
+stack traceback:
+	xpcall_handler_name.lua:5: in function <xpcall_handler_name.lua:5>
+	[C]: in global 'error'
+	xpcall_handler_name.lua:6: in metamethod 'index'
+	xpcall_handler_name.lua:7: in function <xpcall_handler_name.lua:7>
+	[C]: in global 'xpcall'
+	xpcall_handler_name.lua:7: in main chunk
+	[C]: in ?
+tb
+stack traceback:
+	xpcall_handler_name.lua:5: in global 'undefinedfunction'
+	xpcall_handler_name.lua:8: in function <xpcall_handler_name.lua:8>
+	[C]: in global 'xpcall'
+	xpcall_handler_name.lua:8: in main chunk
+	[C]: in ?
+tb
+stack traceback:
+	xpcall_handler_name.lua:5: in metamethod 'len'
+	xpcall_handler_name.lua:9: in function <xpcall_handler_name.lua:9>
+	[C]: in global 'xpcall'
+	xpcall_handler_name.lua:9: in main chunk
+	[C]: in ?
+tb
+stack traceback:
+	xpcall_handler_name.lua:5: in function <xpcall_handler_name.lua:5>
+	xpcall_handler_name.lua:10: in function <xpcall_handler_name.lua:10>
+	[C]: in global 'xpcall'
+	xpcall_handler_name.lua:10: in main chunk
+	[C]: in ?
+tb
+stack traceback:
+	xpcall_handler_name.lua:5: in function <xpcall_handler_name.lua:5>
+	xpcall_handler_name.lua:11: in function <xpcall_handler_name.lua:11>
+	[C]: in global 'xpcall'
+	xpcall_handler_name.lua:11: in main chunk
+	[C]: in ?
+tb
+stack traceback:
+	xpcall_handler_name.lua:5: in metamethod 'mod'
+	xpcall_handler_name.lua:12: in function <xpcall_handler_name.lua:12>
+	[C]: in global 'xpcall'
+	xpcall_handler_name.lua:12: in main chunk
+	[C]: in ?
+tb
+stack traceback:
+	xpcall_handler_name.lua:5: in metamethod 'lt'
+	xpcall_handler_name.lua:13: in function <xpcall_handler_name.lua:13>
+	[C]: in global 'xpcall'
+	xpcall_handler_name.lua:13: in main chunk
+	[C]: in ?
+tb
+stack traceback:
+	xpcall_handler_name.lua:5: in metamethod 'concat'
+	xpcall_handler_name.lua:14: in function <xpcall_handler_name.lua:14>
+	[C]: in global 'xpcall'
+	xpcall_handler_name.lua:14: in main chunk
+	[C]: in ?
+tb
+stack traceback:
+	xpcall_handler_name.lua:5: in metamethod 'band'
+	xpcall_handler_name.lua:15: in function <xpcall_handler_name.lua:15>
+	[C]: in global 'xpcall'
+	xpcall_handler_name.lua:15: in main chunk
+	[C]: in ?

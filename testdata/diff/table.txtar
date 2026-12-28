@@ -1,0 +1,418 @@
+-- dead_key_identity.lua --
+-- Reusing the address of a collected deleted key (table or long string) must not fool next into treating the new object as a table key
+local pad = string.rep("p", 1100)
+local function str(i) return pad .. i end
+local function tab() return {} end
+for _, make in ipairs { tab, str } do
+  local accepted = 0
+  for round = 1, 3 do
+    local cleared = {}
+    for j = 1, 2000 do
+      local t, x = { left = 1 }, make("x" .. round .. "_" .. j)
+      t[x] = 1
+      t[x] = nil
+      if next(t, x) ~= nil and next(t, x) ~= "left" then accepted = accepted + 1 end
+      cleared[string.format("%p", x)] = t
+    end
+    collectgarbage()
+    collectgarbage()
+    local keep = {}
+    for j = 1, 4000 do
+      local y = make("y" .. round .. "_" .. j)
+      keep[j] = y
+      local t = cleared[string.format("%p", y)]
+      if t and pcall(next, t, y) then accepted = accepted + 1 end
+    end
+  end
+  print("accepted", accepted)
+end
+-- dead_key_identity.out --
+accepted	0
+accepted	0
+-- long_key_reuse.lua --
+-- After collecting a deleted long string key (>= 1024 bytes), a new string allocated at the same address can still be stored and read back
+local pad = string.rep("p", 1100)
+local bad = 0
+for round = 1, 3 do
+  local cleared = {}
+  for j = 1, 2000 do
+    local t, x = {}, pad .. "x" .. round .. "_" .. j
+    t[x] = 1
+    t[x] = nil
+    cleared[string.format("%p", x)] = t
+  end
+  collectgarbage()
+  collectgarbage()
+  for j = 1, 4000 do
+    local y = pad .. "y" .. round .. "_" .. j
+    local t = cleared[string.format("%p", y)]
+    if t then
+      t[y] = j
+      if t[y] ~= j or next(t) ~= y then bad = bad + 1 end
+      t[y] = nil
+      if t[y] ~= nil or next(t) ~= nil then bad = bad + 1 end
+    end
+  end
+end
+print("unreadable", bad)
+-- long_key_reuse.out --
+unreadable	0
+-- table_funcs.lua --
+local t={1,2,3} table.insert(t,4) table.insert(t,1,0) print(table.concat(t,",")) print(table.remove(t),table.remove(t,1),table.concat(t,","))
+print(table.remove({}),table.remove({},0),#t,table.remove(t,#t+1)) print(pcall(table.insert,t,6,1)) print(pcall(table.insert,t,0,1)) print(pcall(table.insert,t)) print(pcall(table.insert,t,1,2,3)) print(pcall(table.remove,t,7)) print(pcall(table.insert,nil,1))
+print(table.unpack({1,2,3})) print(table.unpack({1,2,3},2)) print(table.unpack({1,2,3},2,5)) print(table.unpack({},1,0)) print(pcall(table.unpack,{},1,1e8)) print(table.unpack({1,2},-1,1))
+local p=table.pack(1,nil,3,nil) print(p.n,p[1],p[2],p[3],p[4]) print(table.concat({1,2.5,"x"},"-"),table.concat({},"x"),table.concat({1,2,3},",",2,3),table.concat({1,2,3},",",3,2)) print(pcall(table.concat,{1,{},3})) print(pcall(table.concat,{1,2},",",1,3))
+print(table.concat(table.move({1,2,3},1,3,2),",")) print(table.concat(table.move({1,2,3},2,3,1),",")) print(table.concat(table.move({1,2,3},1,3,1,{}),",")) print(pcall(table.move,{},1,math.maxinteger,2)) print(pcall(table.move,{},-1,math.maxinteger,2))
+-- table_funcs.out --
+0,1,2,3,4
+4	0	1,2,3
+nil	nil	3	nil
+false	bad argument #2 to 'table.insert' (position out of bounds)
+false	bad argument #2 to 'table.insert' (position out of bounds)
+false	wrong number of arguments to 'insert'
+false	wrong number of arguments to 'insert'
+false	bad argument #2 to 'table.remove' (position out of bounds)
+false	bad argument #1 to 'table.insert' (table expected, got nil)
+1	2	3
+2	3
+2	3	nil	nil
+
+false	too many results to unpack
+nil	nil	1
+4	1	nil	3	nil
+1-2.5-x		2,3	
+false	invalid value (table) at index 2 in table for 'concat'
+false	invalid value (nil) at index 3 in table for 'concat'
+1,1,2,3
+2,3,3
+1,2,3
+false	bad argument #4 to 'table.move' (destination wrap around)
+false	bad argument #3 to 'table.move' (too many elements to move)
+-- table_length_next.lua --
+print(#{},#{1,2,3},#{n=1},#{1,2,nil},#{[1]=1,[2]=2}) local t={} for i=1,100 do t[i]=i end for i=100,51,-1 do t[i]=nil end print(#t)
+print(next({}),next({5}),next({5},1)) print(pcall(next,{},"nokey")) print(rawlen({1,2}),rawlen("abc"),rawequal("a","a"),rawget({7},1)) print(pcall(rawlen,5)) print(pcall(rawset,{},nil,1)) print(pcall(rawset,{},0/0,1))
+t={} t[1.0]="a" t[2^53]="b" print(t[1],t[2^53|0],next({[3.0]=1})) t[1]=nil print(t[1.0],t[nil],t[0/0])
+print(pcall(function() t[nil]=1 end)) print(pcall(function() t[0/0]=1 end))
+local c,s=0,0 local u={} for i=1,200 do u["k"..i]=i end for k,v in pairs(u) do u[k]=nil c=c+1 s=s+v end print(c,s,next(u))
+for i,v in ipairs({1,2,nil,4}) do io.write(i,v," ") end print() for i,v in ipairs(setmetatable({},{__index=function(_,i) if i<4 then return i*i end end})) do io.write(i,":",v," ") end print()
+print(pcall(ipairs)) print(select("#",pcall(pairs,nil))) print(#{(function() return 1,2,3 end)()},#{(function() return 1,2,3 end)(),1},#{((function() return 1,2,3 end)())})
+-- table_length_next.out --
+0	3	0	2	2
+50
+nil	1	nil
+false	invalid key to 'next'
+2	3	true	7
+false	bad argument #1 to 'rawlen' (table or string expected, got number)
+false	table index is nil
+false	table index is NaN
+a	b	3	1
+nil	nil	nil
+false	table_length_next.lua:4: table index is nil
+false	table_length_next.lua:4: table index is NaN
+200	20100	nil
+11 22 
+1:1 2:4 3:9 
+false	bad argument #1 to 'ipairs' (value expected)
+5
+3	2	1
+-- table_metamethod_lib.lua --
+local log={} local store={3,1,2} local px=setmetatable({},{__index=function(_,k) log[#log+1]="r"..k return store[k] end,__newindex=function(_,k,v) log[#log+1]="w"..k store[k]=v end,__len=function() return #store end})
+table.insert(px,4) print(table.concat(store,","),#px) print(table.concat(px,"-")) print(table.remove(px,1),table.concat(store,",")) print(table.unpack(px)) table.sort(px) print(table.concat(store,",")) table.move(px,1,2,2) print(table.concat(store,",")) print(#log>0)
+-- table_metamethod_lib.out --
+3,1,2,4	4
+3-1-2-4
+3	1,2,4
+1	2	4
+1,2,4
+1,1,2
+true
+-- table_sort.lua --
+local t={5,2,8,1,9,3} table.sort(t) print(table.concat(t," ")) table.sort(t,function(a,b) return a>b end) print(table.concat(t," "))
+local s={"b","a","C","10","9"} table.sort(s) print(table.concat(s," ")) local m={3,1.5,2,-1,2.5} table.sort(m) print(table.concat(m," "))
+print(pcall(table.sort,{1,"a",2})) print(pcall(table.sort,{{},{}})) print(pcall(table.sort,{3,2,1},function() error("cmp",0) end)) print(pcall(table.sort,{1,2},5))
+local x=1 local r={} for i=1,500 do x=(x*1103515245+12345)%2147483648 r[i]=x end table.sort(r) local ok=true for i=2,500 do ok=ok and r[i-1]<=r[i] end print(ok,r[1],r[500])
+local e={setmetatable({v=2},{__lt=function(a,b) return a.v<b.v end})} e[2]=setmetatable({v=1},getmetatable(e[1])) table.sort(e) print(e[1].v,e[2].v)
+table.sort({}) table.sort({1})
+-- table_sort.out --
+1 2 3 5 8 9
+9 8 5 3 2 1
+10 9 C a b
+-1 1.5 2 2.5 3
+false	attempt to compare string with number
+false	attempt to compare two table values
+false	cmp
+false	bad argument #2 to 'table.sort' (function expected, got number)
+true	11650907	2125632375
+1	2
+-- table_walk.lua --
+-- Updating or deleting existing entries during traversal must still visit every entry exactly once across array/hash split layouts.
+local function check(name, make)
+  local bad = {}
+  for mode = 1, 6 do
+    local t, seen, n, want = make(), {}, 0, 0
+    for _ in next, t do want = want + 1 end
+    local step = mode % 2 == 0 and pairs or function(x) return next, x end
+    local keys = {} for k in pairs(t) do keys[#keys + 1] = k end
+    for k, v in step(t) do
+      n = n + 1 seen[k] = (seen[k] or 0) + 1
+      if mode <= 2 then t[k] = "new" elseif mode <= 4 then t[k] = nil
+      else for i, x in ipairs(keys) do if (i + n) % 3 == 0 and t[x] ~= nil then t[x] = i end end t[k] = {k} end
+      if n > 10 * want + 10 then break end
+    end
+    for k, c in pairs(seen) do if c ~= 1 then bad[#bad + 1] = mode .. ":" .. tostring(k) .. "x" .. c end end
+    if n ~= want then bad[#bad + 1] = mode .. " " .. n .. "/" .. want end
+    local left = 0 for _ in pairs(t) do left = left + 1 end
+    if left ~= (mode <= 2 and want or mode <= 4 and 0 or want) then bad[#bad + 1] = mode .. " left " .. left end
+  end
+  table.sort(bad) print(name, #bad, table.concat(bad, " "))
+end
+check("ctor 2+2", function() return {1, 2, [3] = 3, [4] = 4} end)
+check("ctor 2+2 rev", function() return {1, 2, [4] = 4, [3] = 3} end)
+check("ctor 0+4", function() return {[4] = 4, [3] = 3, [2] = 2, [1] = 1} end)
+check("ctor mixed", function() return {1, 2, 3, [4] = 4, [5] = 5, [6] = 6, a = 1, b = 2} end)
+for n = 0, 9 do
+  for m = 1, 12 do
+    if (n + m) % 3 == 0 then
+      local parts = {} for i = 1, n do parts[i] = tostring(i) end
+      for i = n + m, n + 1, -1 do parts[#parts + 1] = "[" .. i .. "]=" .. i end
+      local src = "return {" .. table.concat(parts, ",") .. "}"
+      check("ctor " .. n .. "+" .. m, load(src))
+      check("ctor grown " .. n .. "+" .. m, function() local t = load(src)() t[n + m + 1] = 1 t.x = 1 t[-1] = 2 t[2.5] = 3 return t end)
+      check("ctor cut " .. n .. "+" .. m, function() local t = load(src)() t[n] = nil t[n + m] = nil t[n + m + 3] = 1 return t end)
+    end
+  end
+end
+for _, n in ipairs{1, 5, 16, 31, 32, 33, 40, 64, 100, 257} do
+  check("down " .. n, function() local t = {} for i = n, 1, -1 do t[i] = i end return t end)
+  check("holes " .. n, function() local t = {} for i = 1, n * 3, 3 do t[i] = i end return t end)
+  check("sparse then fill " .. n, function() local t = {} for i = 1, n do t[i * 8] = i end for i = 1, n do t[i] = i end return t end)
+  check("fill then cut " .. n, function() local t = {} for i = 1, n do t[i] = i end for i = n, n // 2, -1 do t[i] = nil end for i = n // 2 + 2, n do t[i] = -i end return t end)
+  check("churn " .. n, function() local t = {} for r = 1, 5 do for i = 1, n do t["k" .. i] = r t[i + r * n] = r end for i = 1, n, 2 do t["k" .. i] = nil t[i + r * n] = nil end end return t end)
+  check("objects " .. n, function() local t = {} for i = 1, n do local k = {} t[k] = i t[k] = nil t[k] = i if i % 3 == 0 then t[k] = nil end end return t end)
+  check("floats " .. n, function() local t = {} for i = 1, n do t[i + 0.5] = i t[i + 0.0] = i t[-i] = i end return t end)
+  check("bools " .. n, function() local t = {[true] = 1, [false] = 2} for i = 1, n do t[string.rep("x", i * 7)] = i end for i = 1, n, 3 do t[string.rep("x", i * 7)] = nil end return t end)
+end
+-- Re-inserting a deleted key keeps a single entry with the new value
+do local t, ks = {}, {} for i = 1, 40 do ks[i] = i % 2 == 0 and {} or string.rep("long", 20) .. i t[ks[i]] = i end
+  for r = 1, 3 do for i = r, 40, 3 do t[ks[i]] = nil end for i = r, 40, 3 do t[ks[i]] = -i * r end end
+  local n, s = 0, 0 for k, v in pairs(t) do n = n + 1 s = s + v end print(n, s) for i = 1, 40 do io.write(t[ks[i]], " ") end print() end
+for _, k in ipairs{2^53, -2^53, 2^62, -2^63, 2^63, -2^63 - 2048, 1e300, -1e300, math.huge, -math.huge, 0.0, -0.0} do local t = {[k] = "v", [math.mininteger] = "min", [math.maxinteger] = "max"} print(k, t[k], t[math.mininteger], t[math.maxinteger], math.type((next({[k] = 1})))) end
+-- table_walk.out --
+ctor 2+2	0	
+ctor 2+2 rev	0	
+ctor 0+4	0	
+ctor mixed	0	
+ctor 0+3	0	
+ctor grown 0+3	0	
+ctor cut 0+3	0	
+ctor 0+6	0	
+ctor grown 0+6	0	
+ctor cut 0+6	0	
+ctor 0+9	0	
+ctor grown 0+9	0	
+ctor cut 0+9	0	
+ctor 0+12	0	
+ctor grown 0+12	0	
+ctor cut 0+12	0	
+ctor 1+2	0	
+ctor grown 1+2	0	
+ctor cut 1+2	0	
+ctor 1+5	0	
+ctor grown 1+5	0	
+ctor cut 1+5	0	
+ctor 1+8	0	
+ctor grown 1+8	0	
+ctor cut 1+8	0	
+ctor 1+11	0	
+ctor grown 1+11	0	
+ctor cut 1+11	0	
+ctor 2+1	0	
+ctor grown 2+1	0	
+ctor cut 2+1	0	
+ctor 2+4	0	
+ctor grown 2+4	0	
+ctor cut 2+4	0	
+ctor 2+7	0	
+ctor grown 2+7	0	
+ctor cut 2+7	0	
+ctor 2+10	0	
+ctor grown 2+10	0	
+ctor cut 2+10	0	
+ctor 3+3	0	
+ctor grown 3+3	0	
+ctor cut 3+3	0	
+ctor 3+6	0	
+ctor grown 3+6	0	
+ctor cut 3+6	0	
+ctor 3+9	0	
+ctor grown 3+9	0	
+ctor cut 3+9	0	
+ctor 3+12	0	
+ctor grown 3+12	0	
+ctor cut 3+12	0	
+ctor 4+2	0	
+ctor grown 4+2	0	
+ctor cut 4+2	0	
+ctor 4+5	0	
+ctor grown 4+5	0	
+ctor cut 4+5	0	
+ctor 4+8	0	
+ctor grown 4+8	0	
+ctor cut 4+8	0	
+ctor 4+11	0	
+ctor grown 4+11	0	
+ctor cut 4+11	0	
+ctor 5+1	0	
+ctor grown 5+1	0	
+ctor cut 5+1	0	
+ctor 5+4	0	
+ctor grown 5+4	0	
+ctor cut 5+4	0	
+ctor 5+7	0	
+ctor grown 5+7	0	
+ctor cut 5+7	0	
+ctor 5+10	0	
+ctor grown 5+10	0	
+ctor cut 5+10	0	
+ctor 6+3	0	
+ctor grown 6+3	0	
+ctor cut 6+3	0	
+ctor 6+6	0	
+ctor grown 6+6	0	
+ctor cut 6+6	0	
+ctor 6+9	0	
+ctor grown 6+9	0	
+ctor cut 6+9	0	
+ctor 6+12	0	
+ctor grown 6+12	0	
+ctor cut 6+12	0	
+ctor 7+2	0	
+ctor grown 7+2	0	
+ctor cut 7+2	0	
+ctor 7+5	0	
+ctor grown 7+5	0	
+ctor cut 7+5	0	
+ctor 7+8	0	
+ctor grown 7+8	0	
+ctor cut 7+8	0	
+ctor 7+11	0	
+ctor grown 7+11	0	
+ctor cut 7+11	0	
+ctor 8+1	0	
+ctor grown 8+1	0	
+ctor cut 8+1	0	
+ctor 8+4	0	
+ctor grown 8+4	0	
+ctor cut 8+4	0	
+ctor 8+7	0	
+ctor grown 8+7	0	
+ctor cut 8+7	0	
+ctor 8+10	0	
+ctor grown 8+10	0	
+ctor cut 8+10	0	
+ctor 9+3	0	
+ctor grown 9+3	0	
+ctor cut 9+3	0	
+ctor 9+6	0	
+ctor grown 9+6	0	
+ctor cut 9+6	0	
+ctor 9+9	0	
+ctor grown 9+9	0	
+ctor cut 9+9	0	
+ctor 9+12	0	
+ctor grown 9+12	0	
+ctor cut 9+12	0	
+down 1	0	
+holes 1	0	
+sparse then fill 1	0	
+fill then cut 1	0	
+churn 1	0	
+objects 1	0	
+floats 1	0	
+bools 1	0	
+down 5	0	
+holes 5	0	
+sparse then fill 5	0	
+fill then cut 5	0	
+churn 5	0	
+objects 5	0	
+floats 5	0	
+bools 5	0	
+down 16	0	
+holes 16	0	
+sparse then fill 16	0	
+fill then cut 16	0	
+churn 16	0	
+objects 16	0	
+floats 16	0	
+bools 16	0	
+down 31	0	
+holes 31	0	
+sparse then fill 31	0	
+fill then cut 31	0	
+churn 31	0	
+objects 31	0	
+floats 31	0	
+bools 31	0	
+down 32	0	
+holes 32	0	
+sparse then fill 32	0	
+fill then cut 32	0	
+churn 32	0	
+objects 32	0	
+floats 32	0	
+bools 32	0	
+down 33	0	
+holes 33	0	
+sparse then fill 33	0	
+fill then cut 33	0	
+churn 33	0	
+objects 33	0	
+floats 33	0	
+bools 33	0	
+down 40	0	
+holes 40	0	
+sparse then fill 40	0	
+fill then cut 40	0	
+churn 40	0	
+objects 40	0	
+floats 40	0	
+bools 40	0	
+down 64	0	
+holes 64	0	
+sparse then fill 64	0	
+fill then cut 64	0	
+churn 64	0	
+objects 64	0	
+floats 64	0	
+bools 64	0	
+down 100	0	
+holes 100	0	
+sparse then fill 100	0	
+fill then cut 100	0	
+churn 100	0	
+objects 100	0	
+floats 100	0	
+bools 100	0	
+down 257	0	
+holes 257	0	
+sparse then fill 257	0	
+fill then cut 257	0	
+churn 257	0	
+objects 257	0	
+floats 257	0	
+bools 257	0	
+40	-1626
+-1 -4 -9 -4 -10 -18 -7 -16 -27 -10 -22 -36 -13 -28 -45 -16 -34 -54 -19 -40 -63 -22 -46 -72 -25 -52 -81 -28 -58 -90 -31 -64 -99 -34 -70 -108 -37 -76 -117 -40 
+9007199254740992.0	v	min	max	integer
+-9007199254740992.0	v	min	max	integer
+4.6116860184273879e+18	v	min	max	integer
+-9.2233720368547758e+18	min	min	max	integer
+9.2233720368547758e+18	v	min	max	float
+-9.2233720368547779e+18	v	min	max	float
+1e+300	v	min	max	float
+-1e+300	v	min	max	float
+inf	v	min	max	float
+-inf	v	min	max	float
+0.0	v	min	max	integer
+-0.0	v	min	max	integer
