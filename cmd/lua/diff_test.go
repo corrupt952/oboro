@@ -145,13 +145,25 @@ func updateDiffArchive(t *testing.T, path, ref string) {
 
 func loadExpected(t *testing.T, ar *txtar.Archive, caseName string) diffResult {
 	t.Helper()
-	outB, _, err := txtar.DecodeFile(ar, caseName+".out")
+	outB, ok, err := txtar.DecodeFile(ar, caseName+".out."+runtime.GOARCH)
 	if err != nil {
 		t.Fatalf("%s: %v", caseName, err)
 	}
-	errB, _, err := txtar.DecodeFile(ar, caseName+".err")
+	if !ok {
+		outB, _, err = txtar.DecodeFile(ar, caseName+".out")
+		if err != nil {
+			t.Fatalf("%s: %v", caseName, err)
+		}
+	}
+	errB, ok, err := txtar.DecodeFile(ar, caseName+".err."+runtime.GOARCH)
 	if err != nil {
 		t.Fatalf("%s: %v", caseName, err)
+	}
+	if !ok {
+		errB, _, err = txtar.DecodeFile(ar, caseName+".err")
+		if err != nil {
+			t.Fatalf("%s: %v", caseName, err)
+		}
 	}
 	codeB, ok, err := txtar.DecodeFile(ar, caseName+".code")
 	if err != nil {

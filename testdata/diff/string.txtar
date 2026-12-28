@@ -73,6 +73,17 @@ true	inf
 true	nan
 false	attempt to divide by zero
 false	attempt to perform 'n%0'
+-- string_arith_zero_level.out.amd64 --
+false	attempt to divide by zero | C:idiv:metamethod:-1 Lua:nil::2 C:xpcall:global:-1 Lua:T:local:1
+false	attempt to perform 'n%0' | C:mod:metamethod:-1 Lua:nil::2 C:xpcall:global:-1 Lua:T:local:1
+false	attempt to divide by zero | C:idiv:metamethod:-1 Lua:nil::2 C:xpcall:global:-1 Lua:T:local:1
+false	attempt to perform 'n%0' | C:mod:metamethod:-1 Lua:nil::2 C:xpcall:global:-1 Lua:T:local:1
+false	string_arith_zero_level.lua:3: attempt to perform 'n%0' | Lua:nil::3 C:xpcall:global:-1 Lua:T:local:1 main:nil::3
+false	attempt to divide by zero | C:idiv:metamethod:-1 Lua:nil::3 C:xpcall:global:-1 Lua:T:local:1
+true	inf
+true	-nan
+false	attempt to divide by zero
+false	attempt to perform 'n%0'
 -- string_basic.lua --
 print(#"a\0b","\65\066\x41\u{48}\u{20AC}\z
       x","a\

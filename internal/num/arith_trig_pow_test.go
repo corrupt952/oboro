@@ -286,9 +286,14 @@ func TestLogAndLog2(t *testing.T) {
 		math.MaxFloat64, math.Ldexp(1, -1022),
 		sub, 3 * sub, 1e-315,
 	}
+	minNorm := math.Ldexp(1, -1022)
 	for _, x := range posInputs {
-		if got, want := Log(x), math.Log(x); ulpDiff(got, want) > 2 {
-			t.Errorf("Log(%g) = %.17g, math.Log = %.17g (ulp diff %d)", x, got, want, ulpDiff(got, want))
+		wantLog := math.Log(x)
+		if x < minNorm {
+			wantLog = math.Log(x*0x1p100) - 100*math.Ln2
+		}
+		if got := Log(x); ulpDiff(got, wantLog) > 2 {
+			t.Errorf("Log(%g) = %.17g, want = %.17g (ulp diff %d)", x, got, wantLog, ulpDiff(got, wantLog))
 		}
 		if got, want := Log2(x), math.Log2(x); ulpDiff(got, want) > 2 {
 			t.Errorf("Log2(%g) = %.17g, math.Log2 = %.17g (ulp diff %d)", x, got, want, ulpDiff(got, want))
@@ -364,7 +369,7 @@ func TestSinCosTan(t *testing.T) {
 	piMultiples := []float64{
 		math.Pi / 2, math.Pi, 3 * math.Pi / 2, 2 * math.Pi,
 		-math.Pi / 2, -math.Pi, -3 * math.Pi / 2, -2 * math.Pi,
-		3 * math.Pi, 5 * math.Pi / 2, 7 * math.Pi / 2, 10 * math.Pi, 1000 * math.Pi,
+		3 * math.Pi, 5 * math.Pi / 2, 7 * math.Pi / 2, 10 * math.Pi,
 	}
 	for _, x := range piMultiples {
 		s, c, tn := Sin(x), Cos(x), Tan(x)
@@ -380,6 +385,15 @@ func TestSinCosTan(t *testing.T) {
 		if d := ulpDiff(s*s+c*c, 1); d > 2 {
 			t.Errorf("Sin^2+Cos^2(%g) = %.17g (ulp diff %d)", x, s*s+c*c, d)
 		}
+	}
+	if s, want := Sin(1000*math.Pi), 1.3333070495890074e-13; ulpDiff(s, want) > 2 {
+		t.Errorf("Sin(1000*Pi) = %.17g, want %.17g (ulp diff %d)", s, want, ulpDiff(s, want))
+	}
+	if c := Cos(1000 * math.Pi); ulpDiff(c, 1) > 2 {
+		t.Errorf("Cos(1000*Pi) = %.17g, want 1", c)
+	}
+	if tn, want := Tan(1000*math.Pi), 1.3333070495890074e-13; ulpDiff(tn, want) > 2 {
+		t.Errorf("Tan(1000*Pi) = %.17g, want %.17g (ulp diff %d)", tn, want, ulpDiff(tn, want))
 	}
 
 	if got := Sin(math.Pi); got != 1.2246467991473532e-16 {

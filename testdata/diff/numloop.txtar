@@ -457,6 +457,227 @@ for i=from,math.min(to,#tests) do local nm,f=tests[i][1],tests[i][2] H=0
 218	U return u(a)	48197387646736
 219	U return u.x(a)	238289219858512
 220	U local z=u z=z+a return z,u	197384994561864
+-- fuse_forms.out.amd64 --
+1	(a<<3)~b	178690189525440
+2	L (a<<3)~b	131163777923758
+3	I (a<<3)~b	69112124001652
+4	C (a<<3)~b	178690189525440
+5	b~(a<<3)	272971969965932
+6	L b~(a<<3)	57743738985282
+7	I b~(a<<3)	52187163855904
+8	C b~(a<<3)	272971969965932
+9	(a>>3)~b	180765163584176
+10	L (a>>3)~b	243455486797446
+11	I (a>>3)~b	69112124001652
+12	C (a>>3)~b	180765163584176
+13	b~(a>>7)	254738287761552
+14	L b~(a>>7)	274080618637402
+15	I b~(a>>7)	52187163855904
+16	C b~(a>>7)	254738287761552
+17	(a>>5)&15	34374946869080
+18	L (a>>5)&15	269550957828456
+19	I (a>>5)&15	64158422100160
+20	C (a>>5)&15	34374946869080
+21	(a>>5)&b	6003079326040
+22	L (a>>5)&b	38785894922342
+23	I (a>>5)&b	69112124001652
+24	C (a>>5)&b	6003079326040
+25	(a&7)==3	230959021903424
+26	L (a&7)==3	80627734502356
+27	I (a&7)==3	163357558825216
+28	C (a&7)==3	230959021903424
+29	(a-1)*b	220673895202100
+30	L (a-1)*b	3442740645202
+31	I (a-1)*b	42607818491164
+32	C (a-1)*b	220673895202100
+33	b*(a-1)	186609479583580
+34	L b*(a-1)	2220160001562
+35	I b*(a-1)	116279174609180
+36	C b*(a-1)	186609479583580
+37	(a-1)*a	138982354556504
+38	L (a-1)*a	66255800873484
+39	I (a-1)*a	145884818727672
+40	C (a-1)*a	138982354556504
+41	(a-1.5)*b	172321371442488
+42	L (a-1.5)*b	107726784225878
+43	I (a-1.5)*b	42607818491164
+44	C (a-1.5)*b	172321371442488
+45	a*b+c	160156360369709
+46	L a*b+c	214092414194661
+47	I a*b+c	99794065560430
+48	C a*b+c	160156360369709
+49	c+a*b	197494420061181
+50	L c+a*b	135736710204917
+51	I c+a*b	177132827746686
+52	C c+a*b	197494420061181
+53	a*2+c	255446855814256
+54	L a*2+c	169675357902970
+55	I a*2+c	157590267085336
+56	C a*2+c	255446855814256
+57	c+a*2	207605063846512
+58	L c+a*2	121833565935226
+59	I c+a*2	109748475117592
+60	C c+a*2	207605063846512
+61	c-a*b	85567623511734
+62	L c-a*b	41373619806332
+63	I c-a*b	220281739402746
+64	C c-a*b	85567623511734
+65	a+b-1	17919759449872
+66	L a+b-1	71262573408472
+67	I a+b-1	258971390047568
+68	C a+b-1	17919759449872
+69	a+b-1.5	124467190609124
+70	L a+b-1.5	217671358463676
+71	I a+b-1.5	258971390047568
+72	C a+b-1.5	124467190609124
+73	a%7==3	45681715763352
+74	L a%7==3	253443496505312
+75	I a%7==3	239146586009872
+76	C a%7==3	45681715763352
+77	a%2==0	60393058553560
+78	L a%2==0	64300018868416
+79	I a%2==0	168675078194160
+80	C a%2==0	60393058553560
+81	2/a	222522823367592
+82	L 2/a	147413146515700
+83	I 2/a	134870470093360
+84	C 2/a	222522823367592
+85	1/a	88850842933576
+86	L 1/a	97069007509272
+87	I 1/a	134870470093360
+88	C 1/a	88850842933576
+89	0-a	191162284396536
+90	L 0-a	29668076970284
+91	I 0-a	234300227445496
+92	C 0-a	191162284396536
+93	a//b+c	242236597467488
+94	L a//b+c	46905666524995
+95	I a//b+c	179997536398218
+96	C a//b+c	242236597467488
+97	-a+b	261726827580600
+98	L -a+b	264137827014666
+99	I -a+b	198058919050036
+100	C -a+b	261726827580600
+101	~a|b	78089733604324
+102	L ~a|b	17593240885578
+103	I ~a|b	69112124001652
+104	C ~a|b	78089733604324
+105	(a<<63)~b	107851287032504
+106	L (a<<63)~b	247785999953902
+107	I (a<<63)~b	69112124001652
+108	C (a<<63)~b	107851287032504
+109	(a>>64)~b	272142156064500
+110	L (a>>64)~b	44998561402018
+111	I (a>>64)~b	69112124001652
+112	C (a>>64)~b	272142156064500
+113	(a>>-1)~b	6004428587556
+114	L (a>>-1)~b	39094845937430
+115	I (a>>-1)~b	69112124001652
+116	C (a>>-1)~b	6004428587556
+117	#a+b	121612682037748
+118	L #a+b	88444928285654
+119	I #a+b	277527073422412
+120	C #a+b	121612682037748
+121	a..b..c	191576985662430
+122	L a..b..c	200652496836480
+123	I a..b..c	219557730014579
+124	C a..b..c	191576985662430
+125	(a..b)==c	59170193888572
+126	L (a..b)==c	81824875397852
+127	I (a..b)==c	94226688872908
+128	C (a..b)==c	59170193888572
+129	a<b and a or c	133756417189436
+130	L a<b and a or c	221244835610008
+131	I a<b and a or c	48402358490880
+132	C a<b and a or c	133756417189436
+133	(a<=3) == b	157883153317704
+134	L (a<=3) == b	219305015217136
+135	I (a<=3) == b	279729428118152
+136	C (a<=3) == b	157883153317704
+137	not (a==b)	227155977386848
+138	L not (a==b)	66035967496376
+139	I not (a==b)	56154581762896
+140	C not (a==b)	227155977386848
+141	a%b==c	229003510871600
+142	L a%b==c	107623158547720
+143	I a%b==c	154079823552216
+144	C a%b==c	229003510871600
+145	(a&b)==0	222248437779860
+146	L (a&b)==0	99118859629468
+147	I (a&b)==0	76379027757144
+148	C (a&b)==0	222248437779860
+149	(a|1)~b	221624972317928
+150	L (a|1)~b	75010191420674
+151	I (a|1)~b	69112124001652
+152	C (a|1)~b	221624972317928
+153	t.x=t.x+b	23551818976308
+154	K t.x=t.x+b	172178182300186
+155	t.x=t.x-b	10310433030632
+156	K t.x=t.x-b	149172866560222
+157	t.x=t.x+1	44547148124840
+158	K t.x=t.x+1	163582441194868
+159	t.x=t.x-1	24125859533632
+160	K t.x=t.x-1	220956875475948
+161	t.x=t.x-1.5	107708275138696
+162	K t.x=t.x-1.5	86760886427012
+163	t.x=b+t.x	185529399549584
+164	K t.x=b+t.x	107553547911082
+165	t.x=b-t.x	277641690521660
+166	K t.x=b-t.x	186614077972590
+167	t.x=t.x*b	1577188741280
+168	K t.x=t.x*b	87958191818518
+169	t.x=t.x..b	204779797888384
+170	K t.x=t.x..b	21289207036528
+171	t[c]=t[c]+b	37907109286766
+172	K t[c]=t[c]+b	55384833723288
+173	t[1]=t[1]-1	94876730675504
+174	K t[1]=t[1]-1	174414952690688
+175	t.y=t.x+b	178301147174316
+176	K t.y=t.x+b	41244070421280
+177	t.x,t.y=t.y,t.x	274453918726408
+178	K t.x,t.y=t.y,t.x	175962289010080
+179	local v=t.x if v then t.y=v end	205404898758720
+180	K local v=t.x if v then t.y=v end	115935453994804
+181	if t.x then t.y=1 end	234197456818560
+182	K if t.x then t.y=1 end	28303299309580
+183	t.x=t.y	266888208132608
+184	K t.x=t.y	281110628240544
+185	t.x=t.x&b	122422881586696
+186	K t.x=t.x&b	229048098743548
+187	t.x=t.x//b	223585816242716
+188	K t.x=t.x//b	150991100035346
+189	t.x=t.x+t.x	201736520728584
+190	K t.x=t.x+t.x	271187741922116
+191	U u=u+a	278941862418284
+192	U u=u-a	155458472404636
+193	U u=u+1	137876978768688
+194	U u=u-1.5	229722000017072
+195	U u=a+u	171862153689652
+196	U u=u*a	124903201343960
+197	U u=u..a	68640692225064
+198	U u=u+u	173892275282440
+199	U local r=u+a return r	46636326475296
+200	U local r=u*a return r	13467293661156
+201	U local r=a*u return r	137615640599684
+202	U return u+a	46636326475296
+203	U return u[a]	247151690772112
+204	U local r=u[a] if r then return 1 end return 2	95606097843992
+205	U if u[a] then return 1 end return r	29802042970816
+206	U local r=u[a] return r	247151690772112
+207	U u[a]=b	266452301188976
+208	U u[1]=u[1]+a	188009240335672
+209	U u.x=u.x+a	77896057076
+210	U u.x=u.x-a	45256012469384
+211	U u.x=a	124463029373028
+212	U return u.x+a	15160957131076
+213	U return u<a	19618318511960
+214	U return a==u	213747927073384
+215	U return not u	144358478779192
+216	U if u then return a end	49024146634448
+217	U return #u	177723247423456
+218	U return u(a)	48197387646736
+219	U return u.x(a)	238289219858512
+220	U local z=u z=z+a return z,u	197384994561864
 -- fuse_ops.lua --
 -- Exercise each fused instruction form (fuse.go) across all pairs of boundary values and types, targeting uncovered mutation cases.
 -- Include forms where intermediate register values remain observable afterwards.
@@ -767,6 +988,258 @@ return -x	729	982883223
 return ~x	729	167003664
 return not x	729	126014228
 return x .. y	729	235276752
+return ...	729	403874399
+return (...)	729	507226517
+return x, ...	729	364932039
+return select('#', ...)	729	784847309
+return select(x, ...)	729	349804480
+local a = select(x, ...) return a	729	885240480
+local a = select(2, ...) return a	729	483227254
+local a, b = select(2, ...) return a, b	729	652250183
+local a, b, c, d = select(-2, ...) return a, b, c, d	729	217006391
+local a = select(4, ...) return a	729	48331564
+local a = select(0, ...) return a	729	191725830
+local a = select(-4, ...) return a	729	191725830
+local a = select(1.0, ...) return a	729	507226517
+local a = select('2', ...) return a	729	483227254
+local a = select() return a	729	219704719
+local a, b = id(...) return a, b	729	39656719
+local a, b = x(...) return a, b	729	145360956
+local s = select local a = s('#', ...) return a	729	784847309
+local a = select('#') return a	729	824096564
+local a, b, c = ... return a, b, c	729	403874399
+local t = {...} return t[1], t[2], t[3]	729	403874399
+local a = select(select('#', ...), ...) return a	729	811013479
+local a = math.max(select('#', ...), 2) return a	729	784847309
+-- fuse_ops.out.amd64 --
+if x % 3 == 1 then return 1 end return 2	729	511504593
+if x % 3 ~= 1 then return 1 end return 2	729	79799995
+local t = x % 3 if t == 0 then return t, x end return x, t	729	884363150
+if x % 1 == 0 then return 1 end	729	767734121
+if x % -3 == -1 then return 1 end return 2	729	139510720
+if x % 0 == 0 then return 1 end return 2	729	877663859
+if x % 3.0 == 1 then return 1 end return 2	729	714788814
+if x % 3 == 1.0 then return 1 end return 2	729	511504593
+if x % 3 == y then return 1 end return 2	729	92713937
+if x % 3 == nil then return 1 end return 2	729	399374484
+return x % 7	729	786246969
+return x % 1	729	680078915
+return x % -7	729	151813031
+return x % 0	729	471197343
+return x % 7.0	729	848015504
+return x % 4294967296	729	190900524
+x = x % 7 return x, y	729	103712765
+local t = x % 7 return x	729	838372777
+if x & 6 == 2 then return 1 end return 2	729	779897385
+if x & 6 ~= 2 then return 1 end return 2	729	57441301
+local t = x & 1 if t == 0 then return t end return x, t	729	458643674
+if x & 1 == 0.5 then return 1 end return 2	729	446408632
+local t = x >> 3 local v = t & 255 return t, v	729	432441405
+return x >> 3 & 255	729	195417202
+return x >> 0 & 255	729	512542447
+return x >> 63 & 3	729	122692550
+return x >> 64 & 3	729	924993596
+return x >> -1 & 3	729	364860753
+return x >> 3 & y	729	325798022
+return (x >> 3) & 255.0	729	195417202
+return (y >> 3) & x	729	835259693
+return x ~ (x << 13)	729	515244299
+return (x << 13) ~ x	729	515244299
+return x ~ (x >> 7)	729	922624068
+return (x >> 7) ~ x	729	922624068
+return x ~ (y << 1)	729	928922715
+return (y >> 1) ~ x	729	694989111
+local t = x << 5 return t ~ t	729	692604327
+local t = x << 5 local v = t ~ y return t, v	729	628847518
+local t = x >> 5 local v = y ~ t return t, v	729	946483299
+local t = x << 5 local v = x ~ y return t, v	729	36190030
+return x ~ (y << 64)	729	502637953
+return x ~ (y << 63)	729	582457520
+return x ~ (y >> 63)	729	282886939
+return x ~ (y << -1)	729	35522622
+return x ~ (y >> 0)	729	75784319
+return (x << 1) ~ 1	729	777621514
+return x * y + 1.5 + x	729	580205031
+local t = x * y return t + x	729	76322396
+local t = x * y local v = t + x return t, v	729	223156765
+local t = x * y local v = x + t return t, v	729	614772034
+local t = x * y return t + t	729	552757616
+local t = x * y local v = x + y return t, v	729	174515346
+local t = x * 3 local v = t + y return t, v	729	252766015
+local t = x * 3 local v = y + t return t, v	729	637655936
+local t = x * 1.5 local v = y + t return t, v	729	333367648
+local t = x * 1.5 local v = t + y return t, v	729	151701429
+local t = x * 3 return t + t	729	876292561
+local t = x * 3 local v = x + y return t, v	729	236870
+x = x * y + x return x	729	76322396
+x = x + x * y return x	729	764281148
+y = x * 2 + y return y	729	77141294
+x = x * 2 + x return x	729	69134401
+return x + y	729	338538732
+return x - y	729	565324886
+return x * y	729	529814159
+return x + 1	729	52516801
+return x - 1	729	331707477
+return x - 9007199254740993	729	409102650
+return x + 1.5	729	740361643
+return x - 0	729	550474946
+return x - 0.0	729	919606310
+return 1 + x	729	323593185
+return 10 / x	729	974783965
+return 2.5 / x	729	238898304
+return 0 / x	729	469147963
+return x / 2	729	199835224
+return 3 // x	729	404690912
+return 3 % x	729	59950064
+return 2 ^ x	729	359687438
+local t = x + y return x	729	232300844
+local t = x - y return y	729	959276756
+local t = x * y return x	729	803086735
+local t = x + 1 return x	729	493695512
+local t = 1 / x return x	729	837042430
+local t = x < 3 return t	729	258493868
+return x == y	729	277631645
+return x < y	729	480146155
+if x < 3 then return x end return 0	729	163372226
+if x <= 3 then return x end return 0	729	874834033
+if x == 3 then return x end return 0	729	386809600
+if x ~= 3 then return x end return 0	729	503065327
+if not (x < 3) then return x end return 0	729	373827844
+if not (x == 3) then return y end return 0	729	819615294
+if x < 3.0 then return x end return 0	729	163372226
+if x == 3.5 then return x end return 0	729	824096564
+if x > 3 then return x end return 0	729	157790495
+if x >= 3 then return x end return 0	729	495796285
+if x == '3' then return x end return 0	729	21030544
+return T.n	729	483227254
+return T.none	729	48331564
+return x.n	729	185465482
+return x.nope	729	521698074
+local t = T.n return x	729	483227254
+T.n = T.n + y	729	716469824
+T.n = T.n - y	729	798939734
+T.n = y + T.n	729	307688350
+T.n = T.n + 1	729	332543706
+T.n = T.n - 1	729	912058664
+T.n = T.n + 1.5	729	166999696
+T.f = T.n + y	729	86265158
+T.none = T.none + y	729	815346533
+x.n = x.n + y return x.n	729	968108654
+x.n = x.n - y return x.n	729	446601231
+x.n = x.n + 1 return x.n	729	585442292
+x.n = x.n - 3 return x.n	729	357319178
+x.q = x.q + 1 return x.q	729	637449131
+x.n = y.n + 1 return x.n	729	12688734
+local s = T s.n = s.n + s.n	729	682507274
+local s = T s.n = s.n + y return s	729	806431576
+local s = T s = s.n + y return s	729	330771877
+local s, q = T, 0 q = s.n + 1 s.n = q return q, s.n	729	778692894
+local s = T local q = s.n q = q + y s.n = q return q	729	529511016
+local s = T local q = s.n q = q + q s.n = q return q	729	342281336
+local s = T local q = s.n q = q + 2 s.f = q return q	729	641858593
+return u	729	483227254
+u = u + y return u	729	500148201
+u = u + 1 return u	729	658016133
+u = u - 1 return u	729	584339391
+u = u + 0.5 return u	729	150543023
+u = y + u return u	729	382322652
+u = u + u return u	729	454870528
+u = u * y return u	729	656876280
+return x * u	729	109875508
+return u * x	729	69933013
+return y + u	729	712227371
+return u + y	729	698485940
+return u + u	729	410319869
+local t = u local v = t + y return t, v	729	395335372
+local t = u local v = y + t return t, v	729	14095861
+local t = u t = t + y return t, u	729	236486478
+local t = u t = t + y u = t return t, u	729	789362489
+local t = u t = t + 2 u = t return t, u	729	758660323
+local t = u t = y * t return t, u	729	537196919
+local t = u t = y + t u = t return t, u	729	754124158
+u = u .. y return u	729	57547571
+x = u + 1 return x, u	729	607764671
+T = T.n + 1	729	95314260
+return u[y]	729	541872684
+return T[x]	729	426765227
+return T[1]	729	758681139
+return T.abc	729	706348799
+return T[x], x	729	446393712
+local t = T local v = t[x] return t, v	729	250359293
+local t = T t = t[x] return t	729	426765227
+local t = u t = t[t] return t	729	811172466
+if T[x] then return 1 end return 2	729	935332486
+if not T[x] then return 1 end return 2	729	673611387
+if u[y] then return 1 end return 2	729	333951012
+local t = T if t[x] then return t end return x	729	656258361
+local v = T[x] if v then return v end return x, v	729	165094426
+return T[x] and y	729	277132167
+return T[x] or y	729	462043930
+return x[y] or 3	729	676672886
+if x[y] then return 1 end return 2	729	824625967
+if not x[y] then return 1 end return 2	729	892242508
+local v = x[y] if v then return v end return v, 1	729	632994078
+local s = T if s[x] then return 1 end return 2	729	935332486
+return T[x] == nil	729	348573128
+setmetatable(T, {__index = function(t, k) return k end}) return T[x], T[2], T.zz	729	373869745
+if setmetatable(T, {__index = function(t, k) return k end})[x] then return 1 end return 2	729	248743064
+return x + y - 1	729	895873955
+local t = x + y local v = t - 1 return t, v	729	319892679
+local t = x + y local v = x - 1 return t, v	729	544063367
+return x + y - 1.0	729	297635469
+return x + y - 0	729	553774923
+local t = x + y t = t - 3 return t	729	586366115
+return (x - 1) * y	729	885948272
+return y * (x - 1)	729	497538487
+local t = x - 1 local v = t * y return t, v	729	804648405
+local t = x - 1 local v = y * t return t, v	729	675470999
+local t = x - 1 local v = t * t return t, v	729	50612036
+local t = x - 1 local v = x * y return t, v	729	16486424
+return (x - 1.0) * y	729	499734248
+x = x - 1 x = x * y return x	729	885948272
+x = x - 1 y = x * y return x, y	729	804648405
+id(x)	729	998549746
+return (id(x))	729	483227254
+local a = id(x) return a	729	483227254
+local a, b, c = id(x) return a, b, c	729	67822767
+local a = id(u) return a, u	729	31908796
+local a = id(3) return a	729	784847309
+local a = id(x + 1) return a, x	729	387672217
+local a = id(x - 1) return a, x	729	561352488
+local a = id(x + 1.5) return a	729	740361643
+local a = id(x - 0.5) return a	729	522705721
+local a = id(u + 1) return a	729	585053518
+local a, b = id(x, y) return a, b	729	258181869
+local a, b = id(x, y + 1) return a, b	729	742623692
+local a = id() return a	729	48331564
+local a = x(y) return a	729	388424749
+local a, b = x(y) return a, b	729	145360956
+local a = u(y) return a	729	847304386
+local a, b = u(y + 1) return a, b	729	919130675
+local a = u(y - 1) return a	729	774759772
+local g = id local a = g(x) return a, g == id	729	503405933
+local g = id local a, b = g(x) return a, b	729	937750992
+local g = id local a = g(g) return a == id	729	641105433
+local g = id g(x) return x	729	483227254
+local g = id local a = g(x + 32767) return a	729	607939838
+local a = id(x + 32767) return a	729	607939838
+local a = id(x + 32768) return a	729	364700165
+local a = id(x - 32768) return a	729	410882516
+local a = id(x - 32769) return a	729	960781399
+local a = id(x - 32767) return a	729	458384698
+local a = id(x - (-32768)) return a	729	100706517
+local a = id(x + -32769) return a	729	224775040
+local a, b, c = id(y + 1) return a, b, c	729	324082377
+local a, b = T:m(x) return a, b	729	207463517
+local a = T:m() return a	729	824096564
+local a = x:m(y) return a	729	549632559
+return x:nope()	729	803728555
+return ('x'):rep(3)	729	798035070
+return #x	729	713315405
+return -x	729	982883223
+return ~x	729	167003664
+return not x	729	126014228
+return x .. y	729	652379419
 return ...	729	403874399
 return (...)	729	507226517
 return x, ...	729	364932039
