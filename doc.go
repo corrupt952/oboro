@@ -1,5 +1,5 @@
 // Package oboro implements a Lua 5.5 interpreter in pure Go with zero external
-// dependencies and no cgo.
+// dependencies.
 //
 // Create an isolated VM with [New], run Lua code with [State.DoString] or
 // [Eval], and release resources (running pending __gc finalizers) with

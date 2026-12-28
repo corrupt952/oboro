@@ -4,7 +4,7 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/corrupt952/oboro.svg)](https://pkg.go.dev/github.com/corrupt952/oboro)
 [![Go Report Card](https://goreportcard.com/badge/github.com/corrupt952/oboro)](https://goreportcard.com/report/github.com/corrupt952/oboro)
 
-A pure Go Lua 5.5 interpreter and embeddable VM with zero external dependencies and no cgo (`CGO_ENABLED=0`).
+A pure Go Lua 5.5 interpreter and embeddable VM with zero external dependencies.
 
 ## Features
 
