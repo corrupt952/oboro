@@ -1,6 +1,8 @@
 package oboro
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"runtime/debug"
 	"strings"
@@ -392,6 +394,10 @@ func (L *Thread) callGo(gf *goFunc, fn, nargs int32, nret int16, cont contKind, 
 	}
 	if L.g.refCursor != nil && !gf.refIdx {
 		L.g.refCursor = nil
+	}
+	if x := L.g.ext(); x.limited && (L.g.limits.deadline != 0 || x.ctx != nil) && !x.finOn && !gf.refIdx {
+		x.goCalled = true
+		x.ctxCaught = false
 	}
 	n := int32(gf.fn(L))
 	if L.g.refCursor != nil && !gf.refIdx {
@@ -947,6 +953,14 @@ func (L *Thread) findProt(from int) int {
 }
 
 func (L *Thread) caught(v Value, pi int) {
+	if v.kind() == KUserdata {
+		if err, ok := v.ud().data.(error); ok && (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) {
+			x := L.g.ext()
+			if x.limited && L.g.matchesExpiredErr(x, err) {
+				x.ctxCaught = true
+			}
+		}
+	}
 	f := L.frames[pi]
 	if f.prot == 2 {
 		v = L.handleErr(L.stack[f.base], v)

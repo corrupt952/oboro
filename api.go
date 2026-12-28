@@ -134,6 +134,8 @@ type ext struct {
 	sizeTrail  []unsafe.Pointer
 	sizeSeen   map[unsafe.Pointer]struct{}
 	sizeProtos []*proto
+	ctxCaught  bool
+	goCalled   bool
 }
 
 var errInterrupted = errors.New("oboro: interrupted")
@@ -573,6 +575,11 @@ func (x *ext) leave(L *Thread) {
 func (g *State) callValues(f Value, args []Value) ([]Value, *Error) {
 	x := g.ext()
 	if x.depth == 0 {
+		if !x.inWith && x.ctx != nil {
+			if err := x.ctx.Err(); err != nil {
+				return nil, g.newError(g.errorValue(err))
+			}
+		}
 		g.arm(x)
 	}
 	x.depth++
@@ -600,6 +607,11 @@ func (g *State) callValues(f Value, args []Value) ([]Value, *Error) {
 		res = append(res, L.stack[start:fr.top]...)
 	}
 	fr.top = start
+	if x.depth == 1 && !x.ctxCaught && x.limited && (g.limits.deadline != 0 || x.goCalled && x.ctx != nil) {
+		if err := g.returnExpiredErr(x); err != nil {
+			return nil, g.newError(g.errorValue(err))
+		}
+	}
 	return g.holdAll(res), nil
 }
 
@@ -943,6 +955,11 @@ func (c *Coroutine) Resume(args ...any) (out []Value, err error) {
 	}
 	x := g.ext()
 	if x.depth == 0 {
+		if !x.inWith && x.ctx != nil {
+			if err := x.ctx.Err(); err != nil {
+				return nil, g.newError(g.errorValue(err))
+			}
+		}
 		g.arm(x)
 	}
 	x.depth++
@@ -995,6 +1012,18 @@ func (c *Coroutine) Resume(args ...any) (out []Value, err error) {
 			le.Traceback = c.t.traceback("", 0)
 		}
 		return nil, le
+	}
+	if x.depth == 1 && !x.ctxCaught && x.limited && (g.limits.deadline != 0 || x.goCalled && x.ctx != nil) {
+		if err := g.returnExpiredErr(x); err != nil {
+			if c.t.status != tsDead {
+				c.t.closeUps(0)
+				c.t.tbc = c.t.tbc[:0]
+				c.t.frames = c.t.frames[:1]
+				c.t.status = tsDead
+				c.t.recycle()
+			}
+			return nil, g.newError(g.errorValue(err))
+		}
 	}
 	return res, nil
 }

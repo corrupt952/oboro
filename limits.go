@@ -2,6 +2,7 @@ package oboro
 
 import (
 	"context"
+	"errors"
 	"math"
 	"runtime/metrics"
 	"time"
@@ -60,6 +61,7 @@ func (L *Thread) cut(n int) {
 
 func (g *State) arm(x *ext) {
 	x.limited = g.limits.steps > 0 || g.limits.memory > 0 || x.timeout > 0 || x.ctx != nil
+	x.ctxCaught, x.goCalled = false, false
 	// Force periodic auto-GC checks when only short calls execute.
 	due := false
 	if x.gc.active {
@@ -134,9 +136,31 @@ func (g *State) contextErr(x *ext) error {
 	return x.ctx.Err()
 }
 
+func (g *State) returnExpiredErr(x *ext) error {
+	if g.limits.deadline != 0 && time.Now().UnixNano() >= g.limits.deadline {
+		return context.DeadlineExceeded
+	}
+	if x.goCalled {
+		return g.contextErr(x)
+	}
+	return nil
+}
+
+func (g *State) matchesExpiredErr(x *ext, err error) bool {
+	if g.limits.deadline != 0 && time.Now().UnixNano() >= g.limits.deadline && errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	if x.ctx != nil {
+		if ce := x.ctx.Err(); ce != nil && errors.Is(err, ce) {
+			return true
+		}
+	}
+	return false
+}
+
 func (g *State) pressed(x *ext) bool {
 	return x.intr.Load() != nil || x.limited && (g.limits.steps > 0 && x.stepsUse > g.limits.steps ||
-		g.limits.deadline != 0 && time.Now().UnixNano() > g.limits.deadline ||
+		g.limits.deadline != 0 && time.Now().UnixNano() >= g.limits.deadline ||
 		g.contextErr(x) != nil)
 }
 
@@ -194,7 +218,7 @@ func (L *Thread) checkLimits() {
 		L.loopLine()
 		L.throwLimit(mkStr(L.where(0)+"step limit exceeded"), ErrStepLimit)
 	}
-	if g.limits.deadline != 0 && time.Now().UnixNano() > g.limits.deadline {
+	if g.limits.deadline != 0 && time.Now().UnixNano() >= g.limits.deadline {
 		L.loopLine()
 		L.throwLimit(g.errorValue(context.DeadlineExceeded), nil)
 	}
@@ -243,7 +267,7 @@ func (L *Thread) over(n int) bool {
 		return true
 	}
 	return x.limited && (g.limits.steps > 0 && x.stepsUse+x.slice-g.budget > g.limits.steps ||
-		g.limits.deadline != 0 && time.Now().UnixNano() > g.limits.deadline ||
+		g.limits.deadline != 0 && time.Now().UnixNano() >= g.limits.deadline ||
 		g.contextErr(x) != nil)
 }
 
@@ -267,7 +291,7 @@ func (L *Thread) work(n int) {
 	if g.limits.steps > 0 && x.stepsUse+x.slice-g.budget > g.limits.steps {
 		L.throwLimit(mkStr(L.where(level)+"step limit exceeded"), ErrStepLimit)
 	}
-	if g.limits.deadline != 0 && time.Now().UnixNano() > g.limits.deadline {
+	if g.limits.deadline != 0 && time.Now().UnixNano() >= g.limits.deadline {
 		L.throwLimit(g.errorValue(context.DeadlineExceeded), nil)
 	}
 	if err := g.contextErr(x); err != nil {
