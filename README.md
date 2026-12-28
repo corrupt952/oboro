@@ -1,4 +1,4 @@
-# oboro
+# 朧(oboro)
 
 [![CI](https://github.com/corrupt952/oboro/actions/workflows/ci.yaml/badge.svg)](https://github.com/corrupt952/oboro/actions/workflows/ci.yaml)
 [![Go Reference](https://pkg.go.dev/badge/github.com/corrupt952/oboro.svg)](https://pkg.go.dev/github.com/corrupt952/oboro)
