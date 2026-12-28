@@ -32,6 +32,10 @@ field HookInfo.Event HookEvent
 field HookInfo.Line int
 field HookInfo.Name string
 field HookInfo.Source string
+field SampleInfo.Line int
+field SampleInfo.Name string
+field SampleInfo.PC int
+field SampleInfo.Source string
 func As[T any](v Value) (T, error)
 func Call1[T any](g *State, fn any, args ...any) (T, error)
 func Compile(src string, name string) (*CompiledChunk, error)
@@ -91,6 +95,7 @@ method State.NewFunction(name string, fn any) (Function, error)
 method State.NewTable() *Table
 method State.NewTableCap(narr int, nhash int) *Table
 method State.RemoveHook()
+method State.RemoveSampleHook()
 method State.Scope(fn func(s *Scope) error) error
 method State.Set(name string, v any) error
 method State.SetHook(on HookEvent, count int, fn func(HookInfo) error)
@@ -98,6 +103,7 @@ method State.SetIn(t *Table, key any, v any) error
 method State.SetMemoryLimit(bytes int64)
 method State.SetMetatable(t *Table, m *Table)
 method State.SetRef(name string, p any) error
+method State.SetSampleHook(every int64, fn func(SampleInfo) error)
 method State.ToRef(p any) (Value, error)
 method State.ToValue(v any) (Value, error)
 method State.UsedMemory() int64
@@ -140,6 +146,7 @@ type Kind uint8
 type Lib uint32
 type Methods map[string]any
 type Option
+type SampleInfo struct
 type Scope struct
 type SliceView struct
 type State struct

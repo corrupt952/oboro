@@ -73,8 +73,10 @@ func (g *State) arm(x *ext) {
 		if x.gc.active {
 			g.budget = gcSlice
 		}
-	}
-	if !x.limited {
+		if x.sampleFn != nil {
+			n := min(g.budget, sampleBudget(x.sampleLeft))
+			x.sampleSlice, g.budget = n, n
+		}
 		if due {
 			g.hurry()
 		}
@@ -95,10 +97,20 @@ func (g *State) arm(x *ext) {
 	}
 }
 
+func sampleBudget(left int64) int64 {
+	if left <= 1 {
+		return 0
+	}
+	return left - 1
+}
+
 func (g *State) refill(x *ext) {
 	n := int64(stepSlice)
 	if g.limits.steps > 0 {
 		n = max(0, min(n, g.limits.steps-x.stepsUse))
+	}
+	if x.sampleFn != nil && !x.finOn {
+		n = min(n, sampleBudget(x.sampleLeft))
 	}
 	if x.finOn {
 		n = stepSlice
@@ -165,10 +177,21 @@ func (g *State) pressed(x *ext) bool {
 }
 
 func (g *State) finEnter(x *ext) {
-	g.settle(x)
+	if x.limited {
+		g.settle(x)
+	} else if x.sampleFn != nil && !x.finOn {
+		if d := x.sampleSlice - g.budget; d > 0 {
+			x.sampleLeft -= d
+		}
+		x.sampleSlice = 0
+	}
 	x.finOn, x.finUse, x.stepsUse = true, x.stepsUse, x.finUse
 	if x.limited {
 		g.refill(x)
+	} else if x.gc.active {
+		g.budget = gcSlice
+	} else {
+		g.budget = freeBudget
 	}
 }
 
@@ -177,13 +200,24 @@ func (g *State) finLeave(x *ext) {
 	x.finOn, x.finUse, x.stepsUse = false, x.stepsUse, x.finUse
 	if x.limited {
 		g.refill(x)
+	} else if x.sampleFn != nil {
+		n := int64(freeBudget)
+		if x.gc.active {
+			n = gcSlice
+		}
+		n = min(n, sampleBudget(x.sampleLeft))
+		x.sampleSlice, g.budget = n, n
 	}
 }
 
 func (g *State) settle(x *ext) {
 	if x.limited {
-		x.stepsUse += x.slice - g.budget
+		delta := x.slice - g.budget
+		x.stepsUse += delta
 		x.slice = g.budget
+		if x.sampleFn != nil && !x.finOn && delta > 0 {
+			x.sampleLeft -= delta
+		}
 	}
 }
 
@@ -201,14 +235,35 @@ func (L *Thread) checkLimits() {
 		L.throw(mkStr(L.where(1) + *m)) // attach caller location, matching PUC-Rio Lua 5.5
 	}
 	if !x.limited {
+		if x.sampleFn != nil && !x.finOn {
+			delta := x.sampleSlice - g.budget
+			if delta > 0 {
+				x.sampleLeft -= delta
+			}
+		}
 		g.budget = freeBudget
 		if x.gc.active {
 			g.budget = gcSlice
 			g.gcAuto(L, x)
 		}
+		if x.sampleFn != nil && !x.finOn {
+			fire := x.sampleLeft <= 0 && !x.inSample
+			if x.sampleLeft <= 0 {
+				x.sampleLeft = x.sampleEvery
+			}
+			n := min(g.budget, sampleBudget(x.sampleLeft))
+			x.sampleSlice, g.budget = n, n
+			if fire {
+				L.runSample(x)
+			}
+		}
 		return
 	}
 	g.settle(x)
+	fire := x.sampleFn != nil && !spare && !x.inSample && x.sampleLeft <= 0
+	if x.sampleFn != nil && !spare && x.sampleLeft <= 0 {
+		x.sampleLeft = x.sampleEvery
+	}
 	g.refill(x)
 	g.gcAuto(L, x)
 	if spare {
@@ -233,6 +288,9 @@ func (L *Thread) checkLimits() {
 			L.checkMemory(x)
 		}
 	}
+	if fire {
+		L.runSample(x)
+	}
 }
 
 type growth struct{ next int }
@@ -251,6 +309,8 @@ func (g *State) hurry() {
 	if g.budget > 0 {
 		if x := g.ext(); x.limited {
 			x.slice -= g.budget
+		} else if x.sampleFn != nil {
+			x.sampleSlice -= g.budget
 		}
 		g.budget = 0
 	}

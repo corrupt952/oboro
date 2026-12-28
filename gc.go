@@ -90,7 +90,15 @@ func (g *State) gcTrack(v Value, m *Table) {
 		c.active = true
 		c.last, c.room = allocBytes(), max(16<<20, heapBytes())
 		if !x.limited {
-			g.budget = min(g.budget, gcSlice)
+			if x.sampleFn != nil && !x.finOn && g.budget > gcSlice {
+				if d := x.sampleSlice - g.budget; d > 0 {
+					x.sampleLeft -= d
+				}
+				n := min(int64(gcSlice), sampleBudget(x.sampleLeft))
+				x.sampleSlice, g.budget = n, n
+			} else {
+				g.budget = min(g.budget, gcSlice)
+			}
 		}
 	}
 }

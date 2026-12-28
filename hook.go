@@ -251,7 +251,9 @@ func (L *Thread) step(i instr) {
 		f.pc += i.sj()
 	case opLoop:
 		f.pc += i.sj()
+		L.g.atLoop = true
 		L.spend()
+		L.g.atLoop = false
 	case opTest:
 		if !R[a].falsy() == (i.b() != 0) {
 			f.pc += i.sj()

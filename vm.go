@@ -1206,7 +1206,7 @@ reload:
 				g.atLoop = true
 				L.checkLimits()
 				g.atLoop = false
-				goto refresh
+				goto reload
 			}
 		case opTest:
 			if (ra.p != nil && ra.p != unsafe.Pointer(&hFalse)) == (i.b() != 0) {
@@ -1440,6 +1440,8 @@ reload:
 				g.budget--
 				if g.budget < 0 {
 					L.checkLimits()
+					s.f = &L.frames[len(L.frames)-1]
+					s.base = unsafe.Pointer(&L.stack[s.f.base])
 					code, base = s.code, s.base
 					i = fetched(code, s.f)
 					ra = atA(base, i)
@@ -1581,7 +1583,7 @@ reload:
 				if g.budget < 0 {
 					s.f.pc = int32(pc)
 					L.checkLimits()
-					goto refresh
+					goto reload
 				}
 			}
 		case opTForPrep:
@@ -1671,7 +1673,7 @@ reload:
 									if g.budget < 0 {
 										s.f.pc = int32(pc)
 										L.checkLimits()
-										goto refresh
+										goto reload
 									}
 								}
 								continue
@@ -1707,7 +1709,7 @@ reload:
 									if g.budget < 0 {
 										s.f.pc = int32(pc)
 										L.checkLimits()
-										goto refresh
+										goto reload
 									}
 								} else {
 									*r1 = Value{}
@@ -1803,7 +1805,7 @@ reload:
 					if g.budget < 0 {
 						s.f.pc = int32(pc)
 						L.checkLimits()
-						goto refresh
+						goto reload
 					}
 				}
 			}
@@ -2204,7 +2206,7 @@ reload:
 				if g.budget < 0 {
 					s.f.pc = int32(pc)
 					L.checkLimits()
-					goto refresh
+					goto reload
 				}
 				if step.p == unsafe.Pointer(&hInt) && lim.n < numLoopMin {
 					continue
@@ -2223,7 +2225,7 @@ reload:
 				g.atLoop = true
 				L.checkLimits()
 				g.atLoop = false
-				goto refresh
+				goto reload
 			}
 			s.f.pc = int32(pc)
 			if n := L.numLoop(s.cl, pc-int(i.sj())-1, i, base); n >= 0 {
@@ -2804,6 +2806,9 @@ reload:
 		g.budget--
 		if g.budget < 0 {
 			L.checkLimits()
+			s.f = &L.frames[len(L.frames)-1]
+			s.base = unsafe.Pointer(&L.stack[s.f.base])
+			base = s.base
 			ra = at(unsafe.Pointer(unsafe.SliceData(L.stack)), uint32(fn))
 		}
 		if ra.p != nil && (*hdr)(ra.p).kind == KLuaFn {
@@ -2866,6 +2871,9 @@ reload:
 		}
 		if L.metaCall(fn, nargs) {
 			nargs++
+			if t := fn + nargs + 1; L.top < t {
+				L.top = t
+			}
 			ra = at(unsafe.Pointer(unsafe.SliceData(L.stack)), uint32(fn))
 			goto call
 		}

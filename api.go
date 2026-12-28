@@ -93,49 +93,54 @@ func WithBinaryChunks() Option { return func(c *config) { c.binary = true } }
 func WithoutEnv() Option { return func(c *config) { c.noEnv = true } }
 
 type ext struct {
-	gc         gcState
-	types      map[reflect.Type]*Table
-	refs       map[reflect.Type]*Table
-	errMeta    *Table
-	viewMeta   *Table
-	seqMeta    *Table
-	seqClose   *Table
-	ctx        context.Context
-	timeout    time.Duration
-	depth      int
-	limited    bool
-	inWith     bool
-	intr       atomic.Pointer[string]
-	intrMu     sync.Mutex
-	activeC    context.CancelCauseFunc
-	intrCtx    context.Context
-	intrCan    context.CancelCauseFunc
-	intrBase   context.Context
-	callCtx    context.Context
-	callCan    context.CancelCauseFunc
-	callBase   context.Context
-	callDead   int64
-	warn       *goFunc
-	slice      int64
-	stepsUse   int64
-	finOn      bool
-	finRun     int64
-	finUse     int64
-	memNext    int64
-	heapLow    int64
-	heapRoom   int64
-	shapes     map[*fieldSet]*shape
-	lastSet    *fieldSet
-	lastForm   *shape
-	strsBuf    strReuse
-	strCache   [64]*strObj
-	rvBuf      []reflect.Value
-	sizeWork   []Value
-	sizeTrail  []unsafe.Pointer
-	sizeSeen   map[unsafe.Pointer]struct{}
-	sizeProtos []*proto
-	ctxCaught  bool
-	goCalled   bool
+	gc          gcState
+	types       map[reflect.Type]*Table
+	refs        map[reflect.Type]*Table
+	errMeta     *Table
+	viewMeta    *Table
+	seqMeta     *Table
+	seqClose    *Table
+	ctx         context.Context
+	timeout     time.Duration
+	depth       int
+	limited     bool
+	inWith      bool
+	intr        atomic.Pointer[string]
+	intrMu      sync.Mutex
+	activeC     context.CancelCauseFunc
+	intrCtx     context.Context
+	intrCan     context.CancelCauseFunc
+	intrBase    context.Context
+	callCtx     context.Context
+	callCan     context.CancelCauseFunc
+	callBase    context.Context
+	callDead    int64
+	warn        *goFunc
+	slice       int64
+	stepsUse    int64
+	finOn       bool
+	finRun      int64
+	finUse      int64
+	memNext     int64
+	heapLow     int64
+	heapRoom    int64
+	shapes      map[*fieldSet]*shape
+	lastSet     *fieldSet
+	lastForm    *shape
+	strsBuf     strReuse
+	strCache    [64]*strObj
+	rvBuf       []reflect.Value
+	sizeWork    []Value
+	sizeTrail   []unsafe.Pointer
+	sizeSeen    map[unsafe.Pointer]struct{}
+	sizeProtos  []*proto
+	ctxCaught   bool
+	goCalled    bool
+	inSample    bool
+	sampleFn    func(SampleInfo) error
+	sampleEvery int64
+	sampleLeft  int64
+	sampleSlice int64
 }
 
 var errInterrupted = errors.New("oboro: interrupted")
@@ -511,7 +516,13 @@ func (g *State) withContext(ctx context.Context, run func() ([]Value, error)) ([
 	x.ctx, x.inWith = ctx, true
 	x.callCtx, x.callCan, x.callBase, x.callDead = nil, nil, nil, 0
 	if x.depth > 0 {
-		g.settle(x)
+		if x.limited {
+			g.settle(x)
+		} else if x.sampleFn != nil && !x.finOn {
+			if d := x.sampleSlice - g.budget; d > 0 {
+				x.sampleLeft -= d
+			}
+		}
 		x.limited = true
 		g.refill(x)
 	}
@@ -533,6 +544,13 @@ func (g *State) withContext(ctx context.Context, run func() ([]Value, error)) ([
 			g.settle(x)
 			if x.limited {
 				g.refill(x)
+			} else if x.sampleFn != nil && !x.finOn {
+				n := int64(freeBudget)
+				if x.gc.active {
+					n = gcSlice
+				}
+				n = min(n, sampleBudget(x.sampleLeft))
+				x.sampleSlice, g.budget = n, n
 			} else {
 				x.slice, g.budget = oldSlice, oldBudget
 			}
@@ -567,6 +585,14 @@ func (x *ext) closeContexts() {
 
 func (x *ext) leave(L *Thread) {
 	if x.depth--; x.depth == 0 {
+		if x.sampleFn != nil && !x.finOn {
+			g := L.g
+			if x.limited {
+				g.settle(x)
+			} else if d := x.sampleSlice - g.budget; d > 0 {
+				x.sampleLeft -= d
+			}
+		}
 		x.releaseCallCtx()
 		L.forget()
 	}

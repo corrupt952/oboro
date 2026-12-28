@@ -145,6 +145,7 @@ type proto struct {
 	loops     []*numLoop
 	Shapes    []*shape
 	ShapeKeys [][]uint16
+	shortSrc  string
 }
 
 // While open, closed holds the stack index (n) and next open upvalue (p).
