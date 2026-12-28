@@ -21,11 +21,11 @@ jobs:
   test:
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-26.04, macos-26]
+        os: [ubuntu-26.04, ubuntu-24.04-arm, macos-26]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,11 +33,18 @@ jobs:
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.11
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/Library/Caches/go-build
+          key: ${{ runner.os }}-${{ runner.arch }}-test-${{ hashFiles('mise.toml', 'go.mod') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-test-${{ hashFiles('mise.toml', 'go.mod') }}-
       - run: make test
-      - run: make test-race
 
-  check:
-    name: Cross-check & ARM64 FMA
+  race:
+    name: Race
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -47,18 +54,75 @@ jobs:
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.11
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: ${{ runner.os }}-${{ runner.arch }}-race-${{ hashFiles('mise.toml', 'go.mod') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-race-${{ hashFiles('mise.toml', 'go.mod') }}-
+      - run: make test-race
+
+  checkptr:
+    name: Checkptr
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.11
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: ${{ runner.os }}-${{ runner.arch }}-checkptr-${{ hashFiles('mise.toml', 'go.mod') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-checkptr-${{ hashFiles('mise.toml', 'go.mod') }}-
+      - run: make test-checkptr
+
+  nonumloop:
+    name: NoNumLoop
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.11
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: ${{ runner.os }}-${{ runner.arch }}-nonumloop-${{ hashFiles('mise.toml', 'go.mod') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-nonumloop-${{ hashFiles('mise.toml', 'go.mod') }}-
+      - run: go test -tags nonumloop -short -count=1 .
+
+  check:
+    name: Cross-vet & ARM64 FMA
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.11
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: ${{ runner.os }}-${{ runner.arch }}-check-${{ hashFiles('mise.toml', 'go.mod') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-check-${{ hashFiles('mise.toml', 'go.mod') }}-
       - name: Check formatting
         run: test -z "$(gofmt -l .)"
       - name: Cross go vet
         run: |
-          for target in linux/arm64 darwin/arm64 darwin/amd64 windows/amd64 linux/386 js/wasm wasip1/wasm; do
-            echo "vet $target"
-            GOOS="${target%/*}" GOARCH="${target#*/}" CGO_ENABLED=0 go vet ./...
-          done
-      - name: Check nonumloop build
-        run: go test -tags nonumloop -short -count=1 .
-      - name: Check unsafe pointer rules (checkptr)
-        run: go test -gcflags=all=-d=checkptr -short -count=1 ./...
+          printf '%s\n' linux/arm64 linux/riscv64 darwin/arm64 darwin/amd64 windows/amd64 linux/386 js/wasm wasip1/wasm |
+            xargs -P4 -I{} bash -c 'target="{}"; echo "vet $target"; GOOS="${target%/*}" GOARCH="${target#*/}" CGO_ENABLED=0 go vet ./...'
       - name: Check unintended ARM64 FMA instructions
         run: |
           bin="$(mktemp)"
@@ -84,6 +148,14 @@ jobs:
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.11
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+          key: ${{ runner.os }}-${{ runner.arch }}-lint-${{ hashFiles('mise.toml', 'go.mod', '.golangci.yml') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-lint-${{ hashFiles('mise.toml', 'go.mod', '.golangci.yml') }}-
       - run: make lint
 
   zizmor:
@@ -102,7 +174,7 @@ jobs:
   ci-result:
     name: CI Result
     if: ${{ always() }}
-    needs: [test, check, lint, zizmor]
+    needs: [test, race, checkptr, nonumloop, check, lint, zizmor]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
