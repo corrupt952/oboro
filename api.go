@@ -16,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unsafe"
 
 	"github.com/corrupt952/oboro/internal/syntax"
 	"github.com/corrupt952/oboro/internal/sys"
@@ -92,44 +93,47 @@ func WithBinaryChunks() Option { return func(c *config) { c.binary = true } }
 func WithoutEnv() Option { return func(c *config) { c.noEnv = true } }
 
 type ext struct {
-	gc       gcState
-	types    map[reflect.Type]*Table
-	refs     map[reflect.Type]*Table
-	errMeta  *Table
-	viewMeta *Table
-	seqMeta  *Table
-	seqClose *Table
-	ctx      context.Context
-	timeout  time.Duration
-	depth    int
-	limited  bool
-	inWith   bool
-	intr     atomic.Pointer[string]
-	intrMu   sync.Mutex
-	activeC  context.CancelCauseFunc
-	intrCtx  context.Context
-	intrCan  context.CancelCauseFunc
-	intrBase context.Context
-	callCtx  context.Context
-	callCan  context.CancelCauseFunc
-	callBase context.Context
-	callDead int64
-	warn     *goFunc
-	slice    int64
-	stepsUse int64
-	finOn    bool
-	finRun   int64
-	finUse   int64
-	memNext  int64
-	heapLow  int64
-	heapRoom int64
-	shapes   map[*fieldSet]*shape
-	lastSet  *fieldSet
-	lastForm *shape
-	strsBuf  strReuse
-	strCache [64]*strObj
-	rvBuf    []reflect.Value
-	sizeWork []Value
+	gc         gcState
+	types      map[reflect.Type]*Table
+	refs       map[reflect.Type]*Table
+	errMeta    *Table
+	viewMeta   *Table
+	seqMeta    *Table
+	seqClose   *Table
+	ctx        context.Context
+	timeout    time.Duration
+	depth      int
+	limited    bool
+	inWith     bool
+	intr       atomic.Pointer[string]
+	intrMu     sync.Mutex
+	activeC    context.CancelCauseFunc
+	intrCtx    context.Context
+	intrCan    context.CancelCauseFunc
+	intrBase   context.Context
+	callCtx    context.Context
+	callCan    context.CancelCauseFunc
+	callBase   context.Context
+	callDead   int64
+	warn       *goFunc
+	slice      int64
+	stepsUse   int64
+	finOn      bool
+	finRun     int64
+	finUse     int64
+	memNext    int64
+	heapLow    int64
+	heapRoom   int64
+	shapes     map[*fieldSet]*shape
+	lastSet    *fieldSet
+	lastForm   *shape
+	strsBuf    strReuse
+	strCache   [64]*strObj
+	rvBuf      []reflect.Value
+	sizeWork   []Value
+	sizeTrail  []unsafe.Pointer
+	sizeSeen   map[unsafe.Pointer]struct{}
+	sizeProtos []*proto
 }
 
 var errInterrupted = errors.New("oboro: interrupted")
