@@ -2808,7 +2808,6 @@ reload:
 			L.checkLimits()
 			s.f = &L.frames[len(L.frames)-1]
 			s.base = unsafe.Pointer(&L.stack[s.f.base])
-			base = s.base
 			ra = at(unsafe.Pointer(unsafe.SliceData(L.stack)), uint32(fn))
 		}
 		if ra.p != nil && (*hdr)(ra.p).kind == KLuaFn {
