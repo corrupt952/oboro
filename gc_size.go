@@ -250,21 +250,49 @@ func (t *strTab) bytes(u *useSize) int64 {
 	return n
 }
 
+const (
+	sizeScratchCap = 65536
+	sizeSeenMax    = 16384
+)
+
 func (g *State) liveSize() int64 {
 	var size int64
 	x := g.ext()
 	work := x.sizeWork[:0]
-	var trail []unsafe.Pointer
-	var seenOther map[unsafe.Pointer]struct{}
+	trail := x.sizeTrail[:0]
+	protos := x.sizeProtos[:0]
+	seenOther := x.sizeSeen
+	maxWork, maxProtos := 0, 0
 	defer func() {
 		for _, p := range trail {
 			*markOf(p) = 0
 		}
-		clear(work[:cap(work)])
-		if cap(work) <= 4096 {
+		clear(trail)
+		if cap(trail) <= sizeScratchCap {
+			x.sizeTrail = trail[:0]
+		} else {
+			x.sizeTrail = nil
+		}
+		clear(work[:maxWork])
+		if cap(work) <= sizeScratchCap {
 			x.sizeWork = work[:0]
 		} else {
 			x.sizeWork = nil
+		}
+		clear(protos[:maxProtos])
+		if cap(protos) <= sizeScratchCap {
+			x.sizeProtos = protos[:0]
+		} else {
+			x.sizeProtos = nil
+		}
+		if seenOther != nil {
+			n := len(seenOther)
+			clear(seenOther)
+			if n <= sizeSeenMax {
+				x.sizeSeen = seenOther
+			} else {
+				x.sizeSeen = nil
+			}
 		}
 	}()
 	markOther := func(p unsafe.Pointer) bool {
@@ -276,6 +304,12 @@ func (g *State) liveSize() int64 {
 		}
 		seenOther[p] = struct{}{}
 		return true
+	}
+	pushWork := func(v Value) {
+		work = append(work, v)
+		if len(work) > maxWork {
+			maxWork = len(work)
+		}
 	}
 	add := func(v Value) {
 		switch v.kind() {
@@ -294,10 +328,10 @@ func (g *State) liveSize() int64 {
 			}
 			*mp = sizeMark
 			trail = append(trail, v.p)
-			work = append(work, v)
+			pushWork(v)
 		case KGoFn:
 			if markOther(v.p) {
-				work = append(work, v)
+				pushWork(v)
 			}
 		}
 	}
@@ -356,7 +390,10 @@ func (g *State) liveSize() int64 {
 					}
 				}
 			}
-			protos := []*proto{c.p}
+			protos = append(protos[:0], c.p)
+			if len(protos) > maxProtos {
+				maxProtos = len(protos)
+			}
 			for len(protos) > 0 {
 				p := protos[len(protos)-1]
 				protos = protos[:len(protos)-1]
@@ -371,6 +408,9 @@ func (g *State) liveSize() int64 {
 					add(k)
 				}
 				protos = append(protos, p.Protos...)
+				if len(protos) > maxProtos {
+					maxProtos = len(protos)
+				}
 			}
 		case KGoFn:
 			f := v.gfn()

@@ -555,7 +555,7 @@ func (L *Thread) concatRange(i instr) bool {
 	base := f.base
 	R := L.stack[base+int32(i.b()) : base+int32(i.c())+1]
 	if s := concatShort(R); s != nil {
-		L.g.allocated += int64(len(s.s)) + 32
+		L.g.noteAlloc(int64(len(s.s)) + 32)
 		L.stack[base+int32(i.a())] = mkStrObj(s)
 		return true
 	}
@@ -588,7 +588,7 @@ func (L *Thread) concatRange(i instr) bool {
 				L.work(0)
 				L.checkAlloc(total)
 			}
-			L.g.allocated += total + 32
+			L.g.noteAlloc(total + 32)
 			var buf []byte
 			var sb strings.Builder
 			var so *strObj
@@ -670,20 +670,22 @@ func (L *Thread) setList(i instr) {
 	t := L.stack[ra].tab()
 	c := int64(i.c()) + int64(i.d())<<16
 	vals := L.stack[ra+1 : ra+1+n]
-	L.g.allocated += int64(n) * 16
 	if int64(len(t.arr)) == c && t.lnode == 0 {
 		if t.raw {
-			t.unraw()
+			t.unraw(L)
 		}
 		if need := len(t.arr) + len(vals); need > cap(t.arr) {
+			oldCap := cap(t.arr)
 			newCap := max(need, 2*len(t.arr))
-			if L.g.limits.memory > 0 && int64(newCap)*int64(valueSize) >= 1<<16 {
-				L.checkAlloc(int64(newCap) * int64(valueSize))
+			delta := int64(newCap-oldCap) * int64(valueSize)
+			if L.g.limits.memory > 0 && delta >= 1<<16 {
+				L.checkAlloc(delta)
 			}
 			a := make([]Value, len(t.arr), newCap)
 			copy(a, t.arr)
 			clear(t.arr)
 			t.arr = a
+			L.g.noteAlloc(delta)
 		}
 		for len(vals) > 0 && vals[len(vals)-1].p == nil {
 			vals = vals[:len(vals)-1]
@@ -735,7 +737,7 @@ func makeClosure(p *proto) *closure {
 }
 
 func (L *Thread) newClosure(cl *closure, p *proto, base int32) *closure {
-	L.g.allocated += 16 + int64(len(p.Upvals))*8
+	L.g.noteAlloc(closureBytes + int64(len(p.Upvals))*ptrBytes)
 	if len(p.Upvals) == 1 && p.Upvals[0].InStack {
 		return L.newClosure1(p, base+int32(p.Upvals[0].Idx))
 	}
@@ -759,6 +761,7 @@ func (L *Thread) newClosure1(p *proto, idx int32) *closure {
 		x.c.kind, x.c.nup, x.c.p, x.u[0] = KLuaFn, 1, p, u
 		return &x.c
 	}
+	L.g.noteAlloc(upvalBytes)
 	x := &struct {
 		cloN[[1]*upval]
 		o upval
@@ -798,7 +801,7 @@ func (L *Thread) varargPrep(i instr) {
 		copy(t.arr, L.stack[f.base-nva:f.base])
 	}
 	t.setStr(L, L.g.intern("n"), mkInt(int64(nva)))
-	L.g.allocated += est
+	L.g.noteAlloc(est)
 	L.stack[f.base+int32(i.a())] = mkTable(t)
 }
 

@@ -140,7 +140,7 @@ func newShaped(s *shape) *Table {
 	return t
 }
 
-func (t *Table) plain() {
+func (t *Table) plain(L *Thread) {
 	vs, keys := t.slots(), t.shape().keys
 	n := 1
 	for i := range vs {
@@ -150,10 +150,11 @@ func (t *Table) plain() {
 	}
 	top, ln := t.top, t.lnode&^lnShape
 	t.allocNodes(n)
+	t.postBill(L, int64(t.mask+1)*int64(nodeSize))
 	t.top, t.lnode = top, ln
 	for i, k := range keys {
 		if vs[i].p != nil {
-			t.insert(mkStrObj(k), k.hash, vs[i])
+			t.insert(L, mkStrObj(k), k.hash, vs[i])
 		}
 	}
 	clear(vs)

@@ -98,6 +98,7 @@ func (L *Thread) pushNil()            { L.push(Nil) }
 
 func (L *Thread) pushStr(s string) {
 	L.g.charge(len(s))
+	L.g.noteAlloc(int64(len(s)) + 32)
 	L.push(mkStr(s))
 }
 

@@ -16,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unsafe"
 
 	"github.com/corrupt952/oboro/internal/syntax"
 	"github.com/corrupt952/oboro/internal/sys"
@@ -91,45 +92,57 @@ func WithBinaryChunks() Option { return func(c *config) { c.binary = true } }
 // WithoutEnv ignores environment variables such as LUA_PATH.
 func WithoutEnv() Option { return func(c *config) { c.noEnv = true } }
 
+const initStateLive = 128 << 10
+
 type ext struct {
-	gc       gcState
-	types    map[reflect.Type]*Table
-	refs     map[reflect.Type]*Table
-	errMeta  *Table
-	viewMeta *Table
-	seqMeta  *Table
-	seqClose *Table
-	ctx      context.Context
-	timeout  time.Duration
-	depth    int
-	limited  bool
-	inWith   bool
-	intr     atomic.Pointer[string]
-	intrMu   sync.Mutex
-	activeC  context.CancelCauseFunc
-	intrCtx  context.Context
-	intrCan  context.CancelCauseFunc
-	intrBase context.Context
-	callCtx  context.Context
-	callCan  context.CancelCauseFunc
-	callBase context.Context
-	callDead int64
-	warn     *goFunc
-	slice    int64
-	stepsUse int64
-	finOn    bool
-	finRun   int64
-	finUse   int64
-	memNext  int64
-	heapLow  int64
-	heapRoom int64
-	shapes   map[*fieldSet]*shape
-	lastSet  *fieldSet
-	lastForm *shape
-	strsBuf  strReuse
-	strCache [64]*strObj
-	rvBuf    []reflect.Value
-	sizeWork []Value
+	gc          gcState
+	types       map[reflect.Type]*Table
+	refs        map[reflect.Type]*Table
+	errMeta     *Table
+	viewMeta    *Table
+	seqMeta     *Table
+	seqClose    *Table
+	ctx         context.Context
+	timeout     time.Duration
+	depth       int
+	limited     bool
+	inWith      bool
+	intr        atomic.Pointer[string]
+	intrMu      sync.Mutex
+	activeC     context.CancelCauseFunc
+	intrCtx     context.Context
+	intrCan     context.CancelCauseFunc
+	intrBase    context.Context
+	callCtx     context.Context
+	callCan     context.CancelCauseFunc
+	callBase    context.Context
+	callDead    int64
+	warn        *goFunc
+	slice       int64
+	stepsUse    int64
+	finOn       bool
+	finRun      int64
+	finUse      int64
+	memLim      int64
+	lastLive    int64
+	lastLiveAt  int64
+	shapes      map[*fieldSet]*shape
+	lastSet     *fieldSet
+	lastForm    *shape
+	strsBuf     strReuse
+	strCache    [64]*strObj
+	rvBuf       []reflect.Value
+	sizeWork    []Value
+	sizeTrail   []unsafe.Pointer
+	sizeSeen    map[unsafe.Pointer]struct{}
+	sizeProtos  []*proto
+	ctxCaught   bool
+	goCalled    bool
+	inSample    bool
+	sampleFn    func(SampleInfo) error
+	sampleEvery int64
+	sampleLeft  int64
+	sampleSlice int64
 }
 
 var errInterrupted = errors.New("oboro: interrupted")
@@ -148,7 +161,7 @@ func (g *State) ext() *ext {
 		g.extCache = x
 		return x
 	}
-	x := &ext{}
+	x := &ext{lastLive: initStateLive}
 	g.registry.setStr(g.main, extKey, mkUD(&userdata{hdr: hdr{KUserdata}, data: x}))
 	g.extCache = x
 	return x
@@ -195,6 +208,9 @@ func New(opts ...Option) *State {
 			g.globals.setStr(L, g.intern(name), Nil)
 		}
 	}
+	if c.memory > 0 {
+		g.SetMemoryLimit(c.memory)
+	}
 	return g
 }
 
@@ -237,6 +253,7 @@ func (g *State) loadChunk(src, name string, env Value) (*closure, error) {
 		return nil, g.syntaxError(err)
 	}
 	cl := makeClosure(p)
+	g.noteAlloc(closureBytes + int64(len(cl.ups()))*(ptrBytes+upvalBytes))
 	for i := range cl.ups() {
 		u := &upval{}
 		u.v = &u.closed
@@ -505,7 +522,13 @@ func (g *State) withContext(ctx context.Context, run func() ([]Value, error)) ([
 	x.ctx, x.inWith = ctx, true
 	x.callCtx, x.callCan, x.callBase, x.callDead = nil, nil, nil, 0
 	if x.depth > 0 {
-		g.settle(x)
+		if x.limited {
+			g.settle(x)
+		} else if x.sampleFn != nil && !x.finOn {
+			if d := x.sampleSlice - g.budget; d > 0 {
+				x.sampleLeft -= d
+			}
+		}
 		x.limited = true
 		g.refill(x)
 	}
@@ -527,6 +550,13 @@ func (g *State) withContext(ctx context.Context, run func() ([]Value, error)) ([
 			g.settle(x)
 			if x.limited {
 				g.refill(x)
+			} else if x.sampleFn != nil && !x.finOn {
+				n := int64(freeBudget)
+				if x.gc.active {
+					n = gcSlice
+				}
+				n = min(n, sampleBudget(x.sampleLeft))
+				x.sampleSlice, g.budget = n, n
 			} else {
 				x.slice, g.budget = oldSlice, oldBudget
 			}
@@ -561,6 +591,14 @@ func (x *ext) closeContexts() {
 
 func (x *ext) leave(L *Thread) {
 	if x.depth--; x.depth == 0 {
+		if x.sampleFn != nil && !x.finOn {
+			g := L.g
+			if x.limited {
+				g.settle(x)
+			} else if d := x.sampleSlice - g.budget; d > 0 {
+				x.sampleLeft -= d
+			}
+		}
 		x.releaseCallCtx()
 		L.forget()
 	}
@@ -569,6 +607,11 @@ func (x *ext) leave(L *Thread) {
 func (g *State) callValues(f Value, args []Value) ([]Value, *Error) {
 	x := g.ext()
 	if x.depth == 0 {
+		if !x.inWith && x.ctx != nil {
+			if err := x.ctx.Err(); err != nil {
+				return nil, g.newError(g.errorValue(err))
+			}
+		}
 		g.arm(x)
 	}
 	x.depth++
@@ -596,6 +639,11 @@ func (g *State) callValues(f Value, args []Value) ([]Value, *Error) {
 		res = append(res, L.stack[start:fr.top]...)
 	}
 	fr.top = start
+	if x.depth == 1 && !x.ctxCaught && x.limited && (g.limits.deadline != 0 || x.goCalled && x.ctx != nil) {
+		if err := g.returnExpiredErr(x); err != nil {
+			return nil, g.newError(g.errorValue(err))
+		}
+	}
 	return g.holdAll(res), nil
 }
 
@@ -610,7 +658,10 @@ func (L *Thread) room(n int) *Error {
 func (g *State) Globals() *Table { return g.hold(mkTable(g.globals)).tab() }
 
 // NewTable creates an empty table.
-func (g *State) NewTable() *Table { return g.hold(mkTable(newTable(0, 0))).tab() }
+func (g *State) NewTable() *Table {
+	g.noteAlloc(tableBytes)
+	return g.hold(mkTable(newTable(0, 0))).tab()
+}
 
 // NewTableCap creates an empty table pre-sized for narr sequence elements and nhash hash entries.
 func (g *State) NewTableCap(narr, nhash int) *Table {
@@ -626,7 +677,7 @@ func (g *State) NewTableCap(narr, nhash int) *Table {
 	if nhash > 0 {
 		nodes = int64(1) << bits.Len64(uint64(nhash-1))
 	}
-	g.allocated += int64(narr)*int64(valueSize) + nodes*int64(nodeSize) + 80
+	g.noteAlloc(int64(narr)*int64(valueSize) + nodes*int64(nodeSize) + tableBytes)
 	return g.hold(mkTable(newTable(narr, nhash))).tab()
 }
 
@@ -643,19 +694,36 @@ func (g *State) SetMemoryLimit(bytes int64) {
 	if x.gc.given != nil {
 		x.gc.given.mem = bytes
 	}
-	x.memNext, x.heapRoom = bytes, bytes
-	if bytes > 0 {
-		x.heapLow = heapBytes()
-	} else {
-		x.heapLow = 0
+	g.drainHostAlloc(x)
+	g.syncMemLimit(x)
+	if x.depth > 0 {
+		if x.limited {
+			g.settle(x)
+		} else if x.sampleFn != nil && !x.finOn {
+			if d := x.sampleSlice - g.budget; d > 0 {
+				x.sampleLeft -= d
+			}
+			x.sampleSlice = 0
+		}
 	}
 	x.limited = g.limits.steps > 0 || g.limits.memory > 0 || x.timeout > 0 || x.ctx != nil
 	if x.depth > 0 {
-		g.settle(x)
 		if x.limited {
 			g.refill(x)
+			if bytes > 0 && g.allocated > g.memNext {
+				g.hurry()
+			}
 		} else {
-			g.budget = freeBudget
+			n := int64(freeBudget)
+			if x.gc.active {
+				n = gcSlice
+			}
+			if x.sampleFn != nil && !x.finOn {
+				n = min(n, sampleBudget(x.sampleLeft))
+				x.sampleSlice, g.budget = n, n
+			} else {
+				g.budget = n
+			}
 		}
 	}
 }
@@ -939,6 +1007,11 @@ func (c *Coroutine) Resume(args ...any) (out []Value, err error) {
 	}
 	x := g.ext()
 	if x.depth == 0 {
+		if !x.inWith && x.ctx != nil {
+			if err := x.ctx.Err(); err != nil {
+				return nil, g.newError(g.errorValue(err))
+			}
+		}
 		g.arm(x)
 	}
 	x.depth++
@@ -991,6 +1064,18 @@ func (c *Coroutine) Resume(args ...any) (out []Value, err error) {
 			le.Traceback = c.t.traceback("", 0)
 		}
 		return nil, le
+	}
+	if x.depth == 1 && !x.ctxCaught && x.limited && (g.limits.deadline != 0 || x.goCalled && x.ctx != nil) {
+		if err := g.returnExpiredErr(x); err != nil {
+			if c.t.status != tsDead {
+				c.t.closeUps(0)
+				c.t.tbc = c.t.tbc[:0]
+				c.t.frames = c.t.frames[:1]
+				c.t.status = tsDead
+				c.t.recycle()
+			}
+			return nil, g.newError(g.errorValue(err))
+		}
 	}
 	return res, nil
 }

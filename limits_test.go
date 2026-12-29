@@ -379,7 +379,7 @@ func TestMemoryLimitInsideLoad(t *testing.T) {
 		keep := make([]byte, c.keep*mb)
 		runtime.GC()
 		base := read("/gc/heap/live:bytes")
-		for heapBytes() < read("/gc/heap/goal:bytes")-c.room*mb {
+		for read("/memory/classes/heap/objects:bytes") < read("/gc/heap/goal:bytes")-c.room*mb {
 			junk = make([]byte, mb/4)
 		}
 		junk = nil

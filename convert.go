@@ -73,9 +73,11 @@ func strValue(g *State, s string) Value {
 				copy(b, s)
 				so.hash = h
 				x.strCache[slot] = so
+				g.noteAlloc(int64(len(s)) + 32)
 				return mkStrObj(so)
 			}
 		}
+		g.noteAlloc(int64(len(s)) + 32)
 	}
 	return mkStr(s)
 }
@@ -120,6 +122,7 @@ func readDirectField(g *State, x *ext, base unsafe.Pointer, f *fieldInfo) (Value
 		if q == nil {
 			return Nil, true
 		}
+		g.noteAlloc(userdataBytes)
 		return mkUD(&userdata{hdr: hdr{KUserdata}, meta: g.typeMeta(et.Elem()), data: reflect.NewAt(et.Elem(), q).Interface()}), true
 	}
 	return Nil, false
@@ -142,6 +145,9 @@ func toValue(g *State, v any, depth int) (Value, error) {
 	case float64:
 		return mkFloat(x), nil
 	case []byte:
+		if g != nil {
+			g.noteAlloc(int64(len(x)) + 32)
+		}
 		return mkStr(string(x)), nil
 	case time.Duration:
 		return mkFloat(x.Seconds()), nil
@@ -190,6 +196,7 @@ func reflectToValue(g *State, rv reflect.Value, depth int) (Value, error) {
 		if m := g.ext().types[t]; m != nil && t.Kind() != reflect.Pointer {
 			p := reflect.New(t)
 			p.Elem().Set(rv)
+			g.noteAlloc(userdataBytes)
 			return mkUD(&userdata{hdr: hdr{KUserdata}, meta: m, data: p.Interface()}), nil
 		}
 	}
@@ -234,6 +241,9 @@ func reflectToValue(g *State, rv reflect.Value, depth int) (Value, error) {
 		}
 		n := rv.Len()
 		out := newTable(n, 0)
+		if g != nil {
+			g.noteAlloc(tableAllocBytes(n, 0))
+		}
 		if fs := rowFields(g, t.Elem()); fs != nil && n > 0 && depth < maxConvDepth {
 			if g != nil && g.strs == nil && n >= strReuseMin {
 				x := g.ext()
@@ -258,6 +268,7 @@ func reflectToValue(g *State, rv reflect.Value, depth int) (Value, error) {
 			meta := g.typeMeta(et.Elem())
 			out.arr = out.arr[:n]
 			last := 0
+			count := 0
 			for i := range n {
 				elem := rv.Index(i)
 				if elem.IsNil() {
@@ -265,6 +276,10 @@ func reflectToValue(g *State, rv reflect.Value, depth int) (Value, error) {
 				}
 				out.arr[i] = mkUD(&userdata{hdr: hdr{KUserdata}, meta: meta, data: elem.Interface()})
 				last = i + 1
+				count++
+			}
+			if count > 0 {
+				g.noteAlloc(int64(count) * userdataBytes)
 			}
 			out.arr = out.arr[:last]
 			return mkTable(out), nil
@@ -285,6 +300,9 @@ func reflectToValue(g *State, rv reflect.Value, depth int) (Value, error) {
 		return mkTable(out), nil
 	case reflect.Map:
 		out := newTable(0, rv.Len())
+		if g != nil {
+			g.noteAlloc(tableAllocBytes(0, rv.Len()))
+		}
 		for it := rv.MapRange(); it.Next(); {
 			k, err := reflectToValue(g, it.Key(), depth+1)
 			if err != nil {
@@ -313,6 +331,7 @@ func reflectToValue(g *State, rv reflect.Value, depth int) (Value, error) {
 	if rv.Kind() == reflect.Pointer {
 		u.meta = g.typeMeta(t.Elem())
 	}
+	g.noteAlloc(userdataBytes)
 	return mkUD(u), nil
 }
 
@@ -378,13 +397,22 @@ func structToValue(g *State, rv reflect.Value, fs *fieldSet, plain bool, depth i
 	}
 	if n > 0 {
 		if s := fs.shapeFor(g, n); s != nil {
+			if g != nil {
+				g.noteAlloc(int64(shapedSize(len(s.keys))))
+			}
 			out := newShaped(s)
 			copy(out.slots(), vals)
 			return mkTable(out), nil
 		}
 		if n == len(fs.list) {
+			if g != nil {
+				g.noteAlloc(tableAllocBytes(0, len(fs.nodes)))
+			}
 			return mkTable(fs.fill(vals)), nil
 		}
+	}
+	if g != nil {
+		g.noteAlloc(tableAllocBytes(0, n))
 	}
 	out := newTable(0, n)
 	for i := range fs.list {
@@ -433,12 +461,16 @@ const (
 func (g *State) newStr(s string) Value {
 	n := len(s)
 	if g == nil || g.strs == nil || n == 0 || n > strReuseLen {
+		if g != nil {
+			g.noteAlloc(int64(n) + 32)
+		}
 		return mkStr(s)
 	}
 	h := (uint32(s[0])*31+uint32(s[n>>1]))*31 + uint32(s[n-1])*7 + uint32(n)
 	e := &g.strs[(h^h>>8)&255]
 	if *e == nil || (*e).s != s {
 		*e = &strObj{hdr: hdr{KString}, s: s}
+		g.noteAlloc(int64(n) + 32)
 	}
 	return mkStrObj(*e)
 }

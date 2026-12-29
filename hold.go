@@ -28,14 +28,15 @@ func isRef(v Value) bool {
 }
 
 type holdList struct {
-	mu    sync.Mutex
-	refs  []weakRef
-	limit int
-	armed bool
-	quiet int
-	id    uint32
-	mem   int64
-	conv  int64
+	mu        sync.Mutex
+	refs      []weakRef
+	limit     int
+	armed     bool
+	quiet     int
+	id        uint32
+	mem       int64
+	conv      int64
+	hostAlloc atomic.Int64
 }
 
 var owners struct {
@@ -72,6 +73,22 @@ func (h *holdList) number() uint32 {
 func (t *Table) owner() uint32 { return uint32(t.own[0]) | uint32(t.own[1])<<8 | uint32(t.own[2])<<16 }
 
 func (t *Table) setOwner(id uint32) { t.own = [3]uint8{uint8(id), uint8(id >> 8), uint8(id >> 16)} }
+
+func (t *Table) billHost(n int64) {
+	if n <= 0 {
+		return
+	}
+	id := t.owner()
+	if id == 0 {
+		return
+	}
+	owners.mu.RLock()
+	h := owners.m[id].Value()
+	owners.mu.RUnlock()
+	if h != nil {
+		h.hostAlloc.Add(n)
+	}
+}
 
 var goWeak atomic.Bool
 

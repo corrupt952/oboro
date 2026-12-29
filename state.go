@@ -53,6 +53,7 @@ func (g *State) intern(s string) *strObj {
 	}
 	if t.slots == nil {
 		t.slots = make([]*strObj, strTabInit)
+		g.noteAlloc(int64(strTabInit) * ptrBytes)
 	}
 	mask := uint32(len(t.slots) - 1)
 	i := h & mask
@@ -63,13 +64,16 @@ func (g *State) intern(s string) *strObj {
 	}
 	if len(t.spare) == 0 {
 		t.spare = make([]strObj, strBlock)
+		g.noteAlloc(int64(strBlock) * strObjBytes)
 	}
 	p := &t.spare[0]
 	t.spare = t.spare[1:]
 	p.kind, p.hash, p.s = KString, h, s
 	t.slots[i] = p
+	g.noteAlloc(int64(len(s)))
 	if t.n++; t.n > len(t.slots)/4*3 {
 		t.grow()
+		g.noteAlloc(int64(len(t.slots)) * ptrBytes)
 	}
 	return p
 }
@@ -100,9 +104,10 @@ func newState(base bool) *State {
 
 func emptyState(w *template, globals *Table) *State {
 	g := &State{
-		budget: math.MaxInt64,
-		stdout: os.Stdout,
-		seed:   uint64(time.Now().UnixNano()),
+		budget:  math.MaxInt64,
+		stdout:  os.Stdout,
+		memNext: math.MaxInt64,
+		seed:    uint64(time.Now().UnixNano()),
 	}
 	if w != nil {
 		g.strings.base, g.mmNames = w.strings, w.mmNames

@@ -145,6 +145,7 @@ type proto struct {
 	loops     []*numLoop
 	Shapes    []*shape
 	ShapeKeys [][]uint16
+	shortSrc  string
 }
 
 // While open, closed holds the stack index (n) and next open upvalue (p).
@@ -323,6 +324,7 @@ type State struct {
 	limits    limits
 	stdout    writer
 	allocated int64
+	memNext   int64
 	seed      uint64
 	coFree    []coBuf
 	sites     []tabSite

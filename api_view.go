@@ -51,6 +51,7 @@ func (v SliceView[T]) toSliceViewValue(g *State) Value {
 			obj.plain = fs.plain(g)
 		}
 	}
+	g.noteAlloc(userdataBytes)
 	return mkUD(&userdata{hdr: hdr{KUserdata}, meta: g.sliceViewMeta(), data: obj})
 }
 
@@ -67,6 +68,7 @@ func (o *sliceViewObj[T]) viewAt(g *State, i int) (Value, error) {
 		if !rv.IsValid() || rv.IsNil() {
 			return Nil, nil
 		}
+		g.noteAlloc(userdataBytes)
 		return mkUD(&userdata{hdr: hdr{KUserdata}, meta: o.meta, data: any(elem)}), nil
 	case 2:
 		return structToValue(g, reflect.ValueOf(elem), o.fs, o.plain, 0)

@@ -130,6 +130,7 @@ func osLib(L *Thread) *Table {
 					L.errorf("%s", err.Error())
 				}
 				tab := mkTable(newTable(0, 9))
+				L.g.noteAlloc(tableAllocBytes(0, 9))
 				dateFields(L, tab, &d)
 				L.push(tab)
 				return 1

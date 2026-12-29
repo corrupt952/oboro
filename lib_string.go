@@ -43,6 +43,7 @@ func (sl *strLib) pair(a, b byte) Value {
 	o, d := newStrBuf(2)
 	d[0], d[1] = a, b
 	*e = o
+	sl.g.noteAlloc(34)
 	return mkStrObj(o)
 }
 
@@ -55,6 +56,7 @@ func (sl *strLib) short(b []byte) Value {
 	case 2:
 		return sl.pair(b[0], b[1])
 	}
+	sl.g.noteAlloc(int64(len(b)) + 32)
 	return bytesValue(b)
 }
 
@@ -189,7 +191,12 @@ func bytesValue(b []byte) Value {
 }
 
 func (sl *strLib) fromBytes(L *Thread, b []byte) Value {
-	strAlloc(L, len(b))
+	if len(b) >= chargeMin {
+		L.g.charge(len(b))
+	}
+	if len(b) >= 1<<16 {
+		L.checkAlloc(int64(len(b)))
+	}
 	return sl.short(b)
 }
 
@@ -203,6 +210,7 @@ func (sl *strLib) substr(s string, i, j int) Value {
 		return sl.pair(s[i], s[i+1])
 	}
 	t := s[i:j]
+	sl.g.noteAlloc(int64(len(t)) + 32)
 	if len(s) > 4096 && len(t) < len(s)>>4 {
 		return mkStr(strings.Clone(t))
 	}
@@ -210,21 +218,17 @@ func (sl *strLib) substr(s string, i, j int) Value {
 }
 
 func strAlloc(L *Thread, n int) {
-	if n < 256 {
-		return
-	}
 	if n > maxAlloc {
 		L.throw(mkStr("not enough memory"))
 	}
 	g := L.g
-	g.charge(n)
-	g.allocated += int64(n)
-	if g.limits.memory > 0 && g.allocated > g.limits.memory {
-		g.hurry()
-		if int64(n) > g.limits.memory {
-			L.throw(memLimitErr)
-		}
+	if n >= chargeMin {
+		g.charge(n)
 	}
+	if int64(n) >= 1<<16 {
+		L.checkAlloc(int64(n))
+	}
+	g.noteAlloc(int64(n) + 32)
 }
 
 // rawBytes returns n uninitialized bytes; callers must fill them all before use.
@@ -457,6 +461,7 @@ func (sl *strLib) gmatch(L *Thread) int {
 	g.multi = multiGmatch
 	g.up = [3]Value{L.arg(1), L.arg(2)} // PUC-Rio Lua exposes 3 upvalues on the gmatch iterator
 	g.ups = g.up[:]
+	L.g.noteAlloc(gmatchBytes)
 	L.push(mkGo(&g.goFunc))
 	return 1
 }
@@ -493,6 +498,7 @@ func (sl *strLib) gsub(L *Thread) int {
 	if lim := L.g.limits.memory; lim > 0 && lim < maxStrSize {
 		room = int(lim)
 	}
+	var grow growth
 	var lc luaCall
 	lua := lc.begin(L, repl)
 	buf := sc.buf[:0]
@@ -562,6 +568,7 @@ func (sl *strLib) gsub(L *Thread) int {
 			}
 			L.errorf("resulting string too large")
 		}
+		grow.want(L, len(buf))
 		pos, last = b, b
 		if m.Prog.Anchor {
 			break
@@ -576,6 +583,7 @@ func (sl *strLib) gsub(L *Thread) int {
 	} else if v := L.arg(1); v.isStr() {
 		L.push(v)
 	} else {
+		L.g.noteAlloc(int64(len(src)) + 32)
 		L.push(mkStr(src))
 	}
 	sc.buf = buf
@@ -633,6 +641,7 @@ func (sl *strLib) gsubPlain(L *Thread, src, p, rs string, limit int64) int {
 	}
 	sc := sl.get()
 	buf := sc.buf[:0]
+	var grow growth
 	pos, lastWork := 0, 0
 	n := int64(0)
 	for {
@@ -648,6 +657,7 @@ func (sl *strLib) gsubPlain(L *Thread, src, p, rs string, limit int64) int {
 			}
 			L.errorf("resulting string too large")
 		}
+		grow.want(L, len(buf))
 		if n >= limit || pos >= len(src) {
 			break
 		}
@@ -984,12 +994,15 @@ func (sl *strLib) format(L *Thread) int {
 		}
 		k := strings.IndexByte(f, '%')
 		if k < 0 {
+			room.want(L, len(b)+len(f))
 			b = append(b, f...)
 			break
 		}
+		room.want(L, len(b)+k)
 		b = append(b, f[:k]...)
 		f = f[k+1:]
 		if len(f) > 0 && f[0] == '%' {
+			room.want(L, len(b)+1)
 			b = append(b, '%')
 			f = f[1:]
 			continue
@@ -1078,9 +1091,7 @@ func (sl *strLib) format(L *Thread) int {
 			} else {
 				s = L.tostring(v)
 			}
-			if len(s) >= 256 {
-				room.want(L, len(b)+len(s))
-			}
+			room.want(L, len(b)+len(s))
 			if n == 0 {
 				b = append(b, s...)
 				continue
@@ -1092,15 +1103,18 @@ func (sl *strLib) format(L *Thread) int {
 			if prec >= 0 && prec < len(s) {
 				s = s[:prec]
 			}
+			room.want(L, len(b)+max(len(s), width))
 			b = appendPadded(b, s, flags != "", width)
 		case 'p':
+			room.want(L, len(b)+max(20, width))
 			b = appendPadded(b, pointerText(L.arg(arg)), flags != "", width)
 		case 'q':
-			if v := L.arg(arg); v.isStr() && len(v.str()) >= 256 {
-				room.want(L, len(b)+len(v.str()))
+			if v := L.arg(arg); v.isStr() {
+				room.want(L, len(b)+4*len(v.str())+2)
 			}
 			b = appendQuoted(L, b, L.arg(arg), arg)
 		}
+		room.want(L, len(b))
 	}
 	if len(b) > maxStrSize {
 		L.errorf("resulting string too large")

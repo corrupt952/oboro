@@ -1,6 +1,8 @@
 package oboro
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"runtime/debug"
 	"strings"
@@ -63,9 +65,11 @@ func newCoroutine(g *State, f Value) *Thread {
 		co.stack, co.frames = b.stack, b.frames
 		*b = coBuf{}
 		g.coFree = g.coFree[:n-1]
+		g.noteAlloc(threadBytes)
 	} else {
 		m := new(coMem)
 		co.stack, co.frames = m.stack[:], m.frames[:1]
+		g.noteAlloc(threadBytes + coMemBytes)
 	}
 	b := &co.frames[0]
 	b.base, b.top, b.dst = 1, 1, -1
@@ -156,6 +160,14 @@ func (L *Thread) grow(n int) {
 }
 
 func (L *Thread) moveStack(sz, n int) {
+	old := len(L.stack)
+	if sz > old {
+		delta := int64(sz-old) * int64(valueSize)
+		if delta >= 1<<16 {
+			L.checkAlloc(delta)
+		}
+		L.g.noteAlloc(delta)
+	}
 	ns := make([]Value, sz)
 	copy(ns, L.stack[:n])
 	L.stack = ns
@@ -192,6 +204,7 @@ func (L *Thread) findUpval(idx int32) *upval {
 	u, prev := L.openUpval(idx)
 	if u == nil {
 		u = &upval{}
+		L.g.noteAlloc(upvalBytes)
 		L.linkUpval(u, prev, idx)
 	}
 	return u
@@ -318,7 +331,17 @@ func (L *Thread) newFrameSlow() *frame {
 	if n >= frameLimit && (!L.frames[0].tail || n >= frameLimit+10000) {
 		L.overflow()
 	}
+	oldCap := cap(L.frames)
+	if oldCap == n {
+		est := int64(max(oldCap, 4)) * int64(frameSize)
+		if est >= 1<<16 {
+			L.checkAlloc(est)
+		}
+	}
 	L.frames = append(L.frames, frame{})
+	if newCap := cap(L.frames); newCap > oldCap {
+		L.g.noteAlloc(int64(newCap-oldCap) * int64(frameSize))
+	}
 	L.setBounds()
 	return &L.frames[n]
 }
@@ -392,6 +415,10 @@ func (L *Thread) callGo(gf *goFunc, fn, nargs int32, nret int16, cont contKind, 
 	}
 	if L.g.refCursor != nil && !gf.refIdx {
 		L.g.refCursor = nil
+	}
+	if x := L.g.ext(); x.limited && (L.g.limits.deadline != 0 || x.ctx != nil) && !x.finOn && !gf.refIdx {
+		x.goCalled = true
+		x.ctxCaught = false
 	}
 	n := int32(gf.fn(L))
 	if L.g.refCursor != nil && !gf.refIdx {
@@ -566,6 +593,10 @@ func (L *Thread) failStep() bool {
 	}
 	L.closeUps(f.base)
 	L.stack[slot-1] = mkBool(false)
+	if int(slot+1) < len(L.stack) {
+		clear(L.stack[slot+1:])
+	}
+	L.top = slot + 1
 	return L.finish(slot-1, 2)
 }
 
@@ -947,6 +978,14 @@ func (L *Thread) findProt(from int) int {
 }
 
 func (L *Thread) caught(v Value, pi int) {
+	if v.kind() == KUserdata {
+		if err, ok := v.ud().data.(error); ok && (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) {
+			x := L.g.ext()
+			if x.limited && L.g.matchesExpiredErr(x, err) {
+				x.ctxCaught = true
+			}
+		}
+	}
 	f := L.frames[pi]
 	if f.prot == 2 {
 		v = L.handleErr(L.stack[f.base], v)

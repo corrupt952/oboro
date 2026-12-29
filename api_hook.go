@@ -104,4 +104,145 @@ func (L *Thread) hookInfo() HookInfo {
 
 // UsedMemory returns the approximate live Lua memory in bytes, matching
 // WithMemoryLimit accounting.
-func (g *State) UsedMemory() int64 { return g.liveSize() }
+func (g *State) UsedMemory() int64 {
+	x := g.ext()
+	g.drainHostAlloc(x)
+	live := g.liveSize()
+	x.lastLive, x.lastLiveAt = live, g.allocated
+	if lim := g.limits.memory; lim > 0 && lim == x.memLim && live <= lim {
+		g.memNext = max(g.memNext, addSat(g.allocated, max(lim-live, lim/8)))
+	}
+	return live
+}
+
+// SampleInfo describes the active frame when a safepoint sample callback runs.
+type SampleInfo struct {
+	Source string // chunk source name, or "[Go]" for Go functions
+	Line   int    // current line, or 0 if unknown
+	Name   string // function name, or empty if unknown
+	PC     int    // bytecode PC, or -1 if unknown
+}
+
+// SetSampleHook registers fn to be called at intervals of every budgeted steps
+// (calls and loop back-edges) at VM safepoints without disabling numeric loop
+// optimization. Returning a non-nil error raises a Lua error catchable by
+// pcall. Pass every <= 0 or fn == nil to remove.
+func (g *State) SetSampleHook(every int64, fn func(SampleInfo) error) {
+	x := g.ext()
+	if every <= 0 || fn == nil {
+		if x.depth > 0 && !x.inSample && !x.finOn && x.limited {
+			g.settle(x)
+		}
+		x.sampleFn, x.sampleEvery, x.sampleLeft, x.sampleSlice = nil, 0, 0, 0
+		if x.depth > 0 && !x.inSample && !x.finOn {
+			if x.limited {
+				g.refill(x)
+			} else if x.gc.active {
+				g.budget = gcSlice
+			} else {
+				g.budget = freeBudget
+			}
+		}
+		return
+	}
+	if x.depth > 0 && !x.inSample && !x.finOn && x.limited {
+		g.settle(x)
+	}
+	x.sampleFn, x.sampleEvery, x.sampleLeft = fn, every, every
+	if x.depth > 0 && !x.inSample && !x.finOn {
+		if x.limited {
+			g.refill(x)
+		} else {
+			n := int64(freeBudget)
+			if x.gc.active {
+				n = gcSlice
+			}
+			n = min(n, sampleBudget(every))
+			x.sampleSlice, g.budget = n, n
+		}
+	}
+}
+
+// RemoveSampleHook removes the hook registered with SetSampleHook.
+func (g *State) RemoveSampleHook() { g.SetSampleHook(0, nil) }
+
+func (L *Thread) sampleInfo() SampleInfo {
+	in := SampleInfo{Source: "[Go]", PC: -1}
+	i := len(L.frames) - 1
+	if i < 1 {
+		return in
+	}
+	f := &L.frames[i]
+	if f.cl != nil {
+		p := f.cl.p
+		if p.shortSrc == "" {
+			p.shortSrc = chunkID(p.Source)
+		}
+		in.Source = p.shortSrc
+		pc := int(f.pc)
+		if !L.g.atLoop {
+			pc = L.framePC(f)
+		}
+		if pc < 0 {
+			pc = 0
+		}
+		in.PC = pc
+		in.Line = max(f.lineAt(pc), 0)
+	}
+	if !f.tail && !f.entry && i >= 2 {
+		if pf := &L.frames[i-1]; pf.cl != nil {
+			_, in.Name = calledName(pf.cl.p, L.framePC(pf))
+		}
+	}
+	return in
+}
+
+func (L *Thread) runSample(x *ext) {
+	fn := x.sampleFn
+	if fn == nil || x.inSample || x.finOn {
+		return
+	}
+	info := L.sampleInfo()
+	fi := len(L.frames) - 1
+	oldTop, oldLTop, oldAtLoop := L.frames[fi].top, L.top, L.g.atLoop
+	L.frames[fi].top = L.freeTop()
+	L.g.atLoop = false
+	x.inSample = true
+	defer func() {
+		L.g.atLoop = oldAtLoop
+		L.top = oldLTop
+		if fi < len(L.frames) {
+			L.frames[fi].top = oldTop
+		}
+		x.inSample = false
+		if x.finOn {
+			return
+		}
+		g := L.g
+		if x.sampleFn == nil {
+			if x.limited {
+				g.settle(x)
+				g.refill(x)
+			} else if x.gc.active {
+				g.budget = gcSlice
+			} else {
+				g.budget = freeBudget
+			}
+			return
+		}
+		if want := sampleBudget(x.sampleLeft); want < g.budget {
+			if x.limited {
+				g.settle(x)
+				g.refill(x)
+			} else {
+				x.sampleSlice, g.budget = want, want
+			}
+		}
+	}()
+	err := fn(info)
+	L.g.atLoop = oldAtLoop
+	if err != nil {
+		L.loopLine()
+		L.throwGo(err)
+	}
+}
