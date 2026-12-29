@@ -151,15 +151,17 @@ func (L *Thread) metaPair(f *frame, i instr) (cl *closure, a, b *Value, c metaRe
 	case opEqKJ, opLtKJ, opLeKJ, opGtKJ, opGeKJ:
 		return nil, nil, nil, c
 	default:
-		a, b = atB(base, i), atC(base, i)
 		e := arithMeta[op]
 		switch m = e.m; e.k {
 		case 1:
-			b = &f.cl.p.K[i.c()]
+			a, b = atB(base, i), &f.cl.p.K[i.c()]
 		case 2:
-			a, m = &f.cl.p.K[i.b()], mm(i.d())
+			a, b, m = &f.cl.p.K[i.b()], atC(base, i), mm(i.d())
 		case 3:
+			a = atB(base, i)
 			b = a
+		default:
+			a, b = atB(base, i), atC(base, i)
 		}
 		c = metaRet{f.base + int32(i.a()), contStore, false}
 	}
