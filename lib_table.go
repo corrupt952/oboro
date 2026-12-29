@@ -40,7 +40,7 @@ func tabCreate(L *Thread) int {
 	if est > maxAlloc || (L.g.limits.memory > 0 && est >= 1<<16) {
 		L.checkAlloc(est)
 	}
-	L.g.allocated += est + 80
+	L.g.noteAlloc(est + 80)
 	var t *Table
 	if nseq > 4 && nrec == 0 {
 		t = &Table{hdr: hdr{KTable}, arr: makeRaw(nil, int(nseq)), raw: true}
@@ -104,7 +104,7 @@ func (r tabRef) get(L *Thread, i int64) Value {
 func (r tabRef) set(L *Thread, i int64, v Value) {
 	if t := r.t; t != nil {
 		if k := uint64(i) - 1; k < uint64(len(t.arr)) && !v.isNil() {
-			t.fit(v)
+			t.fit(L, v)
 			t.arr[k] = v
 			return
 		}
@@ -200,7 +200,7 @@ func tabMove(L *Thread) int {
 		case src.t != nil && dst.t != nil && f >= 1 && t >= 1 &&
 			e <= int64(len(src.t.arr)) && t+n-1 <= int64(len(dst.t.arr)):
 			L.g.charge(16 * int(n))
-			dst.t.arrPut(int(t-1), src.t.arr[f-1:e])
+			dst.t.arrPut(L, int(t-1), src.t.arr[f-1:e])
 		case t > e || t <= f || to != 1 && !L.equal(src.v, dst.v):
 			for i := int64(0); i < n; i++ {
 				if i%workEvery == workEvery-1 {
@@ -239,7 +239,7 @@ func tabPack(nKey *strObj) GoFn {
 			t.arr = t.arr[:n]
 		}
 		copy(t.arr, L.stack[f.base:])
-		L.g.allocated += int64(n)*16 + 128
+		L.g.noteAlloc(int64(n)*16 + 128)
 		t.setStr(L, nKey, mkInt(int64(n)))
 		L.push(mkTable(t))
 		return 1
@@ -345,7 +345,7 @@ func tabConcat(L *Thread) int {
 	}
 	L.g.charge(int(size))
 	L.checkAlloc(size)
-	L.g.allocated += size + 32
+	L.g.noteAlloc(size + 32)
 	if size <= strInline {
 		so, b := newStrBuf(int(size))
 		b = b[:0]
@@ -386,7 +386,7 @@ func tabConcat(L *Thread) int {
 			sb.Write(num.AppendFloat(tmp[:0], v.flt()))
 		}
 	}
-	L.pushStr(sb.String())
+	L.push(mkStr(sb.String()))
 	return 1
 }
 
@@ -502,7 +502,7 @@ func tabSortCopy(L *Thread, t *Table, n int, less func(a, b Value) (bool, error)
 	}
 	defer func() {
 		if n <= len(t.arr) {
-			t.arrPut(0, s)
+			t.arrPut(L, 0, s)
 			return
 		}
 		for i, v := range s {

@@ -157,6 +157,7 @@ type lexer struct {
 	lexAhead         lexSaved
 	lexMore          *Input
 	lexTick          func()
+	lexMem           func()
 	lexLook          int
 }
 
@@ -165,7 +166,12 @@ const lexPart = 1 << 14
 //go:noinline
 func (l *lexer) lexPass(pos int) {
 	l.lexLook = pos + lexPart
-	l.lexTick()
+	if l.lexTick != nil {
+		l.lexTick()
+	}
+	if l.lexMem != nil {
+		l.lexMem()
+	}
 }
 
 func (l *lexer) lexUntil(pos int, stop uint8) int {
@@ -300,6 +306,9 @@ func (l *lexer) lexReadMore() {
 			n = long / 4
 		}
 		l.lexSrc = in.fill(n)
+		if l.lexMem != nil {
+			l.lexMem()
+		}
 	}
 	l.lexMore = nil
 	l.lexPos, l.line = pos, line

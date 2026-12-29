@@ -432,6 +432,7 @@ func dbgGetInfo(L *Thread) int {
 		p = fn.lfn().p
 	}
 	t := newTable(0, 16)
+	L.g.noteAlloc(tableAllocBytes(0, 16))
 	set := func(k string, v Value) { t.setStr(L, L.g.intern(k), v) }
 	setI := func(k string, n int) { set(k, mkInt(int64(n))) }
 	for _, o := range opts {
@@ -498,6 +499,7 @@ func dbgGetInfo(L *Thread) int {
 func dbgActiveLines(L *Thread, p *proto) *Table {
 	L.g.chargeVals(int64(len(p.Lines)))
 	t := newTable(0, 0)
+	L.g.noteAlloc(tableBytes)
 	for pc, n := range p.Lines {
 		if pc == 0 && p.IsVararg && len(p.Code) > 0 && p.Code[0].op() == opVarargPrep {
 			continue

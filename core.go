@@ -324,6 +324,7 @@ type State struct {
 	limits    limits
 	stdout    writer
 	allocated int64
+	memNext   int64
 	seed      uint64
 	coFree    []coBuf
 	sites     []tabSite

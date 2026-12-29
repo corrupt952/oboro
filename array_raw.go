@@ -40,23 +40,26 @@ func makeRaw(old []Value, c int) []Value {
 	return unsafe.Slice((*Value)(unsafe.Pointer(unsafe.SliceData(r))), c)[:n]
 }
 
-func (t *Table) fit(v Value) {
+func (t *Table) fit(L *Thread, v Value) {
 	if t.raw && !scalar(v) {
-		t.unraw()
+		t.unraw(L)
 	}
 }
 
-func (t *Table) fitAll(vs []Value) {
+func (t *Table) fitAll(L *Thread, vs []Value) {
 	if t.raw && !scalars(vs) {
-		t.unraw()
+		t.unraw(L)
 	}
 }
 
 //go:noinline
-func (t *Table) unraw() {
+func (t *Table) unraw(L *Thread) {
+	bytes := int64(cap(t.arr)) * int64(valueSize)
+	t.preBill(L, bytes)
 	a := make([]Value, len(t.arr), cap(t.arr))
 	copy(a, t.arr)
 	t.arr, t.raw = a, false
+	t.postBill(L, bytes)
 }
 
 func (t *Table) arrMove(to, from, n int) {
@@ -68,8 +71,8 @@ func (t *Table) arrMove(to, from, n int) {
 	copy(t.arr[to:to+n], t.arr[from:from+n])
 }
 
-func (t *Table) arrPut(to int, vs []Value) {
-	if t.fitAll(vs); t.raw {
+func (t *Table) arrPut(L *Thread, to int, vs []Value) {
+	if t.fitAll(L, vs); t.raw {
 		copy(rawOf(t.arr)[to:], rawOf(vs))
 		return
 	}

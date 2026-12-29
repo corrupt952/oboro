@@ -229,10 +229,10 @@ func (L *Thread) step(i instr) {
 	case opNewTable:
 		if b := i.b(); b&shapeBit != 0 {
 			sh := f.cl.p.Shapes[b&^shapeBit]
-			L.g.allocated += int64(shapedSize(len(sh.keys)))
+			L.g.noteAlloc(int64(shapedSize(len(sh.keys))))
 			R[a] = mkTable(newShaped(sh))
 		} else {
-			L.g.allocated += 80 + int64(b)<<4 + int64(i.c())*40
+			L.g.noteAlloc(tableAllocBytes(int(b), int(i.c())))
 			R[a] = mkTable(newTable(int(b), int(i.c())))
 		}
 	case opSetList:

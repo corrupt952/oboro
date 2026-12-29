@@ -8,6 +8,33 @@ import (
 
 const nodeSize = unsafe.Sizeof(node{})
 
+func tableAllocBytes(narr, nhash int) int64 {
+	var nodes int64
+	if nhash > 0 {
+		nodes = int64(1) << bits.Len(uint(nhash-1))
+	}
+	return tableBytes + int64(narr)*int64(valueSize) + nodes*int64(nodeSize)
+}
+
+func (t *Table) preBill(L *Thread, n int64) {
+	if L != nil && n >= 1<<16 {
+		L.checkAlloc(n)
+	}
+}
+
+func (t *Table) postBill(L *Thread, n int64) {
+	if n <= 0 {
+		return
+	}
+	if L != nil {
+		L.g.noteAlloc(n)
+		return
+	}
+	if t.owner() != 0 {
+		t.billHost(n)
+	}
+}
+
 // arrBits caps array length so byte sizes fit in int on 32-bit platforms.
 const arrBits = 28 + 12*int(^uint(0)>>63)
 
@@ -362,7 +389,7 @@ func (t *Table) set(L *Thread, k, v Value) {
 			t.kill(j)
 		}
 	} else if v.p != nil && !(t.top&topDead != 0 && t.revive(k, h, v)) {
-		if t.insert(k, h, v); int32(t.site) > 0 {
+		if t.insert(L, k, h, v); int32(t.site) > 0 {
 			t.grown(L)
 		}
 	}
@@ -383,14 +410,14 @@ func (t *Table) setStr(L *Thread, s *strObj, v Value) {
 		if len(s.s) >= bigStr && t.top&topDead != 0 && t.revive(mkStrObj(s), h, v) {
 			return
 		}
-		if t.insert(mkStrObj(s), h, v); int32(t.site) > 0 {
+		if t.insert(L, mkStrObj(s), h, v); int32(t.site) > 0 {
 			t.grown(L)
 		}
 	}
 }
 
 func (t *Table) setInt(L *Thread, i int64, v Value) {
-	t.fit(v)
+	t.fit(L, v)
 	if n := len(t.arr); uint64(i-1) < uint64(n) {
 		t.arr[i-1] = v
 		if v.p == nil && int(i) == n {
@@ -423,11 +450,11 @@ func (t *Table) setIntSlow(L *Thread, i int64, v Value) {
 					t.grown(L)
 				}
 				if t.lnode&lnInt != 0 {
-					t.pull()
+					t.pull(L)
 				}
 				return
 			case growPack:
-				t.rehash(mkInt(i), true)
+				t.rehash(L, mkInt(i), true)
 				t.setInt(L, i, v)
 				return
 			}
@@ -442,7 +469,7 @@ func (t *Table) setIntSlow(L *Thread, i int64, v Value) {
 	if j := t.findRaw(k, h); j >= 0 {
 		t.at(j).val = v
 	} else if v.p != nil {
-		if t.insert(k, h, v); int32(t.site) > 0 {
+		if t.insert(L, k, h, v); int32(t.site) > 0 {
 			t.grown(L)
 		}
 	}
@@ -480,16 +507,20 @@ func (t *Table) room(L *Thread, v Value) int {
 		}
 	}
 	if n == cap(t.arr) {
-		t.grow(v)
+		t.grow(L, v)
 	}
 	return growOK
 }
 
-func (t *Table) grow(v Value) {
+func (t *Table) grow(L *Thread, v Value) {
 	n := len(t.arr)
+	oldCap := cap(t.arr)
 	c := max(4, 2*n)
+	delta := int64(c-oldCap) * int64(valueSize)
+	t.preBill(L, delta)
 	if t.raw || scalar(v) && scalars(t.arr) {
 		t.arr, t.raw = makeRaw(t.arr, c), true
+		t.postBill(L, delta)
 		return
 	}
 	a := make([]Value, n, c)
@@ -498,6 +529,7 @@ func (t *Table) grow(v Value) {
 		clear(t.arr)
 	}
 	t.arr = a
+	t.postBill(L, delta)
 }
 
 func (t *Table) used(enough int) int {
@@ -543,7 +575,7 @@ func (t *Table) take(i int64) Value {
 	return v
 }
 
-func (t *Table) pull() {
+func (t *Table) pull(L *Thread) {
 	for {
 		i := int64(len(t.arr)) + 1
 		j := t.findRaw(mkInt(i), hashInt(i))
@@ -551,8 +583,8 @@ func (t *Table) pull() {
 			return
 		}
 		v := t.at(j).val
-		t.fit(v)
-		if t.room(nil, v) != growOK {
+		t.fit(L, v)
+		if t.room(L, v) != growOK {
 			return
 		}
 		t.take(i)
@@ -560,7 +592,7 @@ func (t *Table) pull() {
 	}
 }
 
-func (t *Table) insert(k Value, h uint32, v Value) {
+func (t *Table) insert(L *Thread, k Value, h uint32, v Value) {
 	if t.node != nil {
 		homeIdx := int32(h & t.mask)
 		home := t.at(homeIdx)
@@ -600,16 +632,16 @@ func (t *Table) insert(k Value, h uint32, v Value) {
 			}
 		}
 	} else if t.isShaped() {
-		t.plain()
-		t.insert(k, h, v)
+		t.plain(L)
+		t.insert(L, k, h, v)
 		return
 	}
-	t.rehash(k, false)
+	t.rehash(L, k, false)
 	if k.isInt() {
-		t.setInt(nil, k.int(), v)
+		t.setInt(L, k.int(), v)
 		return
 	}
-	t.insert(k, h, v)
+	t.insert(L, k, h, v)
 }
 
 func (t *Table) added(n *node, k Value, h uint32) {
@@ -621,9 +653,9 @@ func (t *Table) added(n *node, k Value, h uint32) {
 	}
 }
 
-func (t *Table) rehash(k Value, count bool) {
+func (t *Table) rehash(L *Thread, k Value, count bool) {
 	if t.isShaped() {
-		t.plain()
+		t.plain(L)
 	}
 	oldNode, oldN := t.node, 0
 	if oldNode != nil {
@@ -644,6 +676,7 @@ func (t *Table) rehash(k Value, count bool) {
 	}
 	churn := oldN-live >= oldN/4 && oldN >= 8
 	want := 0
+	shrinkArr := false
 	var oldArr []Value
 	if k.isInt() && k.int() > 0 {
 		hist[bits.Len64(uint64(k.int()-1))]++
@@ -674,9 +707,8 @@ func (t *Table) rehash(k Value, count bool) {
 				}
 			}
 			live += used
-			t.lim = 0
-			oldArr, t.arr, arrLen, used = t.arr, nil, 0, 0
-			t.raw = false
+			shrinkArr = true
+			oldArr, arrLen, used = t.arr, 0, 0
 		}
 		for b := 0; b < arrBits; b++ {
 			sum += hist[b]
@@ -686,8 +718,8 @@ func (t *Table) rehash(k Value, count bool) {
 			}
 		}
 	}
+	top, moved := int64(arrLen), 0
 	if want > 0 {
-		top, moved := int64(arrLen), 0
 		note := func(x Value) {
 			if x.isInt() && x.int() > int64(arrLen) && x.int() <= int64(want) {
 				moved++
@@ -709,16 +741,6 @@ func (t *Table) rehash(k Value, count bool) {
 		note(k)
 		if moved > 0 {
 			live -= moved
-			if t.raw {
-				t.unraw()
-			}
-			if want > cap(t.arr) {
-				a := make([]Value, top, want)
-				copy(a, t.arr)
-				t.arr = a
-			} else {
-				t.arr = t.arr[:top]
-			}
 		}
 	}
 	if churn && live <= 64 {
@@ -731,7 +753,46 @@ func (t *Table) rehash(k Value, count bool) {
 	if oldNode == nil && t.site&siteSized != 0 && !k.isInt() {
 		live = max(live, int(t.free))
 	}
+	newN := 0
+	if live > 0 {
+		newN = 1
+		if live > 1 {
+			newN = 1 << bits.Len(uint(live-1))
+		}
+	}
+	curArrCap := cap(t.arr)
+	if shrinkArr {
+		curArrCap = 0
+	}
+	var arrDelta int64
+	if moved > 0 && want > curArrCap {
+		arrDelta = int64(want-curArrCap) * int64(valueSize)
+	}
+	var nodeDelta int64
+	if newN > oldN {
+		nodeDelta = int64(newN-oldN) * int64(nodeSize)
+	}
+	t.preBill(L, arrDelta+nodeDelta)
+	if shrinkArr {
+		t.lim = 0
+		t.arr = nil
+		t.raw = false
+	}
+	if moved > 0 {
+		if t.raw {
+			t.unraw(L)
+		}
+		if want > cap(t.arr) {
+			a := make([]Value, top, want)
+			copy(a, t.arr)
+			t.arr = a
+			t.postBill(L, arrDelta)
+		} else {
+			t.arr = t.arr[:top]
+		}
+	}
 	t.allocNodes(live)
+	t.postBill(L, int64(newN)*int64(nodeSize))
 	t.lnode = full
 	for i := range old {
 		n := &old[i]
@@ -746,7 +807,7 @@ func (t *Table) rehash(k Value, count bool) {
 		if h == 0 {
 			h = hashKey(n.key)
 		}
-		t.insert(n.key, h, n.val)
+		t.insert(L, n.key, h, n.val)
 	}
 	for i, v := range oldArr {
 		if v.p == nil {
@@ -755,11 +816,11 @@ func (t *Table) rehash(k Value, count bool) {
 		if i < len(t.arr) {
 			t.arr[i] = v
 		} else {
-			t.insert(mkInt(int64(i)+1), hashInt(int64(i)+1), v)
+			t.insert(L, mkInt(int64(i)+1), hashInt(int64(i)+1), v)
 		}
 	}
 	if t.lnode != 0 {
-		t.pull()
+		t.pull(L)
 	}
 	if len(old) <= 4 {
 		clear(old)
@@ -980,7 +1041,7 @@ func (L *Thread) setObj(t *Table, k, v *Value) bool {
 	if t.top&topDead != 0 {
 		return false
 	}
-	if t.insert(*k, h, *v); int32(t.site) > 0 {
+	if t.insert(L, *k, h, *v); int32(t.site) > 0 {
 		t.grown(L)
 	}
 	return true

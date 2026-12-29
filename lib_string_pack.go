@@ -183,6 +183,9 @@ func strPack(a *Thread) int {
 	arg := 1
 	for p.pos < len(p.fmt) {
 		op, size, pad := p.next(len(b))
+		if pad > 0 {
+			room.want(a, len(b)+pad)
+		}
 		for ; pad > 0; pad-- {
 			b = append(b, 0)
 		}
@@ -208,16 +211,20 @@ func strPack(a *Thread) int {
 			if n < 0 {
 				fill = 0xff
 			}
+			room.want(a, len(b)+size)
 			b = p.appendInt(b, uint64(n), size, fill)
 		case pkUint:
 			n := uint64(a.checkInt(arg))
 			if size < 8 && n >= 1<<(size*8) {
 				a.argError(arg, "unsigned overflow")
 			}
+			room.want(a, len(b)+size)
 			b = p.appendInt(b, n, size, 0)
 		case pkFloat:
+			room.want(a, len(b)+4)
 			b = p.appendInt(b, uint64(math.Float32bits(float32(a.checkNum(arg)))), 4, 0)
 		case pkDouble:
+			room.want(a, len(b)+8)
 			b = p.appendInt(b, math.Float64bits(a.checkNum(arg)), 8, 0)
 		case pkChar:
 			s := a.checkStr(arg)
@@ -246,6 +253,7 @@ func strPack(a *Thread) int {
 			b = append(b, s...)
 			b = append(b, 0)
 		case pkPad:
+			room.want(a, len(b)+1)
 			b = append(b, 0)
 		}
 	}
@@ -345,6 +353,7 @@ func strUnpack(a *Thread) int {
 		case pkDouble:
 			a.push(mkFloat(math.Float64frombits(uint64(p.readInt(s[pos:pos+8], false)))))
 		case pkChar:
+			a.g.noteAlloc(int64(size) + 32)
 			a.push(mkStr(s[pos : pos+size]))
 		case pkString:
 			n := uint64(p.readInt(s[pos:pos+size], false))
@@ -352,6 +361,7 @@ func strUnpack(a *Thread) int {
 				a.argError(2, "data string too short")
 			}
 			pos += size
+			a.g.noteAlloc(int64(n) + 32)
 			a.push(mkStr(s[pos : pos+int(n)]))
 			pos += int(n)
 			size = 0
@@ -360,6 +370,7 @@ func strUnpack(a *Thread) int {
 			if n < 0 {
 				a.argError(2, "unfinished string for format 'z'")
 			}
+			a.g.noteAlloc(int64(n) + 32)
 			a.push(mkStr(s[pos : pos+n]))
 			pos += n + 1
 		}

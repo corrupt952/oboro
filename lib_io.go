@@ -196,6 +196,7 @@ func (s *ioState) newFile(L *Thread, p *luaFile) Value {
 		p.size = 4096
 	}
 	u := &userdata{hdr: hdr{KUserdata}, meta: s.meta, data: p}
+	L.g.noteAlloc(userdataBytes + luaFileBytes)
 	c := &L.g.ext().gc
 	c.seq++
 	p.seq = c.seq
@@ -612,6 +613,9 @@ func readValues(L *Thread, p *luaFile, fmts []Value, argBase int) ([]Value, erro
 			break
 		}
 		L.g.chargeKey(&v)
+		if v.isStr() {
+			L.g.noteAlloc(int64(len(v.str())) + 32)
+		}
 		res = append(res, v)
 	}
 	return res, nil

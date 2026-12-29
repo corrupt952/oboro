@@ -91,7 +91,7 @@ func multiPack(L *Thread, key *strObj, fn, n int32, nret int16) bool {
 	L.g.charge(16 * int(n))
 	t := packTable(n)
 	t.arr = append(t.arr, L.stack[fn+1:fn+1+n]...)
-	L.g.allocated += int64(n)*16 + 128
+	L.g.noteAlloc(int64(n)*16 + 128)
 	t.setStr(L, key, mkInt(int64(n)))
 	L.stack[fn+1] = mkTable(t)
 	L.deliver(fn, fn+1, 1, nret)
@@ -325,6 +325,7 @@ func (g *State) fastTostring(r *Value, n int32) bool {
 			return false
 		}
 		*r = numStrValue(*v)
+		g.noteAlloc(int64(len(r.str())) + 32)
 		return true
 	default:
 		return false
@@ -399,7 +400,7 @@ func multiInsert(L *Thread, fn, n int32, nret int16) bool {
 	if n == 2 {
 		if v := L.stack[fn+2]; v.p != nil && t.lnode&lnInt == 0 {
 			if ln := len(t.arr); ln > 0 && t.arr[ln-1].p != nil && ln < cap(t.arr) && (ln&(ln-1) != 0 || ln < 32) {
-				t.fit(v)
+				t.fit(L, v)
 				t.arr = append(t.arr, v)
 				L.deliver(fn, fn+1, 0, nret)
 				return true
@@ -725,7 +726,7 @@ func multiConcat(L *Thread, fn, n int32, nret int16) bool {
 	if size == 0 {
 		return false
 	}
-	L.g.allocated += int64(size) + 32
+	L.g.noteAlloc(int64(size) + 32)
 	so, b := newStrBuf(size)
 	b = b[:0]
 	for i := range vals {

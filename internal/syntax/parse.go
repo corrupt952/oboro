@@ -14,15 +14,16 @@ const maxLevel = 197
 type parser struct {
 	lexer
 	scope
-	t       *Tree
-	in      interner
-	scratch []uint32
-	level   int
-	regs    int32
-	hidden  int32
-	count   bool
-	room    int
-	settled NodeID
+	t        *Tree
+	in       interner
+	scratch  []uint32
+	level    int
+	regs     int32
+	hidden   int32
+	count    bool
+	room     int
+	settled  NodeID
+	memCheck func(int64)
 }
 
 var parserPool = sync.Pool{New: func() any { return new(parser) }}
@@ -32,10 +33,11 @@ func Parse(chunkname, src string) (*Tree, error) {
 }
 
 type Input struct {
-	Src  string
-	Done bool
-	More func() (src string, done bool)
-	Tick func()
+	Src      string
+	Done     bool
+	More     func() (src string, done bool)
+	Tick     func()
+	MemCheck func(bytes int64)
 }
 
 func (in *Input) fill(n int) string {
@@ -88,6 +90,14 @@ func parse(chunkname string, in *Input, count bool) (tree *Tree, err *Error) {
 	if in.Tick != nil {
 		p.lexTick, p.lexLook = in.Tick, lexPart
 	}
+	if in.MemCheck != nil {
+		p.memCheck = in.MemCheck
+		p.lexMem = func() { p.memCheck(p.memBytes()) }
+		if p.lexLook == math.MaxInt {
+			p.lexLook = lexPart
+		}
+		p.memCheck(p.memBytes())
+	}
 	p.openFunc(0)
 	p.setVararg()
 	p.next()
@@ -98,10 +108,30 @@ func parse(chunkname string, in *Input, count bool) (tree *Tree, err *Error) {
 	return t, nil
 }
 
+func (p *parser) memBytes() int64 {
+	t := p.t
+	const (
+		nodeBytes       = 20
+		localBytes      = 24
+		funcBytes       = 64
+		internSlotBytes = 8
+	)
+	return int64(cap(t.Nodes))*nodeBytes +
+		int64(cap(t.Extra))*4 +
+		int64(cap(t.Locals))*localBytes +
+		int64(cap(t.Funcs))*funcBytes +
+		int64(cap(p.in.table))*internSlotBytes +
+		int64(cap(p.in.strings))*16 +
+		p.in.stringBytes +
+		int64(cap(p.scratch))*4 +
+		int64(cap(p.lexBuf))
+}
+
 func (p *parser) release() {
 	p.lexer = lexer{lexBuf: p.lexBuf[:0]}
 	p.scope.arena = nil
 	p.t = nil
+	p.memCheck = nil
 	if p.in.strings = nil; cap(p.in.table) > 1<<13 {
 		p.in.table = nil
 	}

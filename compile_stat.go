@@ -67,7 +67,29 @@ func compile(g *State, tr *syntax.Tree, source string) (p *proto, err error) {
 	if cap(root.regs) <= 1<<12 {
 		rootPool.Put(root)
 	}
+	if g != nil {
+		g.noteAlloc(protoSize(p))
+	}
 	return p, nil
+}
+
+func protoSize(p *proto) int64 {
+	if p == nil {
+		return 0
+	}
+	n := protoBytes +
+		int64(len(p.Code))*12 +
+		int64(len(p.K))*int64(valueSize) +
+		int64(len(p.Upvals))*upvalDescBytes +
+		int64(len(p.Locals))*locVarBytes +
+		int64(len(p.Shapes))*128
+	for _, ks := range p.ShapeKeys {
+		n += int64(len(ks)) * 16
+	}
+	for _, q := range p.Protos {
+		n += protoSize(q)
+	}
+	return n
 }
 
 var rootPool = sync.Pool{New: func() any { return new(fnState) }}

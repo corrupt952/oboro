@@ -4,7 +4,6 @@ import (
 	"io"
 	"os"
 	"runtime"
-	"runtime/metrics"
 	"unsafe"
 	"weak"
 )
@@ -48,12 +47,6 @@ func (c *gcState) gcParams() *[6]int64 {
 	return &c.params
 }
 
-func allocBytes() int64 {
-	s := [1]metrics.Sample{{Name: "/gc/heap/allocs:bytes"}}
-	metrics.Read(s[:])
-	return int64(s[0].Value.Uint64())
-}
-
 func (c *gcState) hold() {
 	heap, total := heapInUse()
 	c.heldBase, c.heldFrom = c.use.from(heap), total
@@ -88,7 +81,7 @@ func (g *State) gcTrack(v Value, m *Table) {
 	}
 	if !c.active {
 		c.active = true
-		c.last, c.room = allocBytes(), max(16<<20, heapBytes())
+		c.last, c.room = g.allocated, max(16<<20, x.lastLive)
 		if !x.limited {
 			if x.sampleFn != nil && !x.finOn && g.budget > gcSlice {
 				if d := x.sampleSlice - g.budget; d > 0 {
@@ -112,7 +105,7 @@ func (g *State) gcAuto(L *Thread, x *ext) {
 		c.running = true
 		defer func() { c.running = false }()
 		g.callDue(L)
-	} else if allocBytes()-c.last > c.room {
+	} else if g.allocated-c.last > c.room {
 		g.collect(L)
 	}
 }
@@ -433,7 +426,7 @@ func (g *State) collect(L *Thread) bool {
 	}
 	m.run()
 	m.sweep(true)
-	c.last, c.room = allocBytes(), max(16<<20, heapBytes())
+	c.last, c.room = g.allocated, max(16<<20, g.ext().lastLive)
 	c.due = append(dead, c.due...)
 	g.callDue(L)
 	return true

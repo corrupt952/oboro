@@ -269,9 +269,8 @@ func TestFaultMemory(t *testing.T) {
 		runs++
 		if guard(t, fmt.Sprint("mem ", i), func() error {
 			lim := base + int64(i)*97
-			g.limits = limits{memory: lim}
-			x := g.ext()
-			x.memNext, x.heapRoom, x.heapLow = lim, 0, 0
+			g.SetMemoryLimit(lim)
+			g.memNext = g.allocated - 1
 			g.budget = 0
 			_, err := g.DoString(`local s="" for i=1,60 do s=s..("x"):rep(i) end ` + faultSrc)
 			if err != nil {

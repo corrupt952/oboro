@@ -1,6 +1,8 @@
 package oboro
 
-import "math/bits"
+import (
+	"math/bits"
+)
 
 type tabSize struct {
 	arr, node int32
@@ -27,10 +29,8 @@ func (g *State) newTableAt(code *instr, shapes []*shape) *Table {
 	i := *code
 	if b := i.b(); b&shapeBit != 0 {
 		sh := shapes[b&^shapeBit]
-		g.allocated += int64(shapedSize(len(sh.keys)))
 		return g.newShapedAt(code, sh)
 	}
-	g.allocated += 80 + int64(i.b())<<4 + int64(i.c())*40
 	if i<<16>>32 != 0 {
 		return g.newGrown(code, int(i.b()), int(i.c()))
 	}
@@ -41,6 +41,7 @@ func (g *State) newShapedAt(code *instr, sh *shape) *Table {
 	d := code.d()
 	if d == 0 {
 		if len(g.sites) >= 65535 {
+			g.noteAlloc(int64(shapedSize(len(sh.keys))))
 			return newShaped(sh)
 		}
 		g.sites = append(g.sites, tabSite{})
@@ -51,13 +52,17 @@ func (g *State) newShapedAt(code *instr, sh *shape) *Table {
 	if st.left > 0 {
 		st.left--
 		if st.hint.node > 0 {
-			return newTable(0, max(len(sh.keys), int(st.hint.node)))
+			nh := max(len(sh.keys), int(st.hint.node))
+			g.noteAlloc(tableAllocBytes(0, nh))
+			return newTable(0, nh)
 		}
+		g.noteAlloc(int64(shapedSize(len(sh.keys))))
 		return newShaped(sh)
 	}
 	st.hint = tabSize{node: min(st.prev.node, st.seen.node)}
 	st.left = siteEvery
 	st.prev, st.seen = st.seen, tabSize{}
+	g.noteAlloc(int64(shapedSize(len(sh.keys))))
 	t := newShaped(sh)
 	t.site = d
 	return t
@@ -67,6 +72,7 @@ func (g *State) newSited(code *instr) *Table {
 	d := code.d()
 	if d == 0 {
 		if len(g.sites) >= 65535 {
+			g.noteAlloc(tableBytes)
 			return newTable(0, 0)
 		}
 		g.sites = append(g.sites, tabSite{})
@@ -77,22 +83,26 @@ func (g *State) newSited(code *instr) *Table {
 	if st.left > 0 {
 		st.left--
 		if st.hint == (tabSize{}) {
+			g.noteAlloc(tableBytes)
 			return &Table{hdr: hdr{KTable}}
 		}
 		if h := st.hint; h.arr == 0 && h.node <= 4 {
+			g.noteAlloc(tableAllocBytes(0, int(h.node)))
 			t := newTable(0, int(h.node))
 			t.site = d | siteSized
 			return t
 		}
 		// Defer hash allocation until the first key; store the hinted size in free for rehash.
 		t := &Table{hdr: hdr{KTable}, site: d | siteSized, free: st.hint.node}
-		if c := int(min(st.hint.arr, siteMax)); c > 0 {
+		c := int(min(st.hint.arr, siteMax))
+		if c > 0 {
 			if t.raw = st.hint.raw; t.raw {
 				t.arr = makeRaw(nil, c)
 			} else {
 				t.arr = make([]Value, 0, c)
 			}
 		}
+		g.noteAlloc(tableBytes + int64(c)*int64(valueSize))
 		return t
 	}
 	st.hint = tabSize{min(st.prev.arr, st.seen.arr), min(st.prev.node, st.seen.node), st.prev.raw && st.seen.raw}
@@ -102,6 +112,7 @@ func (g *State) newSited(code *instr) *Table {
 		st.left = siteEvery / 2
 	}
 	st.prev, st.seen = st.seen, tabSize{}
+	g.noteAlloc(tableBytes)
 	return &Table{hdr: hdr{KTable}, site: d}
 }
 
@@ -140,22 +151,26 @@ func (t *Table) jump(L *Thread) {
 	if c <= 2*n {
 		return
 	}
-	if L.g.limits.memory > 0 && int64(c)*int64(valueSize) >= 1<<16 {
-		L.checkAlloc(int64(c) * int64(valueSize))
+	oldCap := cap(t.arr)
+	delta := int64(c-oldCap) * int64(valueSize)
+	if L.g.limits.memory > 0 && delta >= 1<<16 {
+		L.checkAlloc(delta)
 	}
 	if t.raw {
 		t.arr = makeRaw(t.arr, c)
-		return
+	} else {
+		a := make([]Value, n, c)
+		copy(a, t.arr)
+		t.arr = a
 	}
-	a := make([]Value, n, c)
-	copy(a, t.arr)
-	t.arr = a
+	L.g.noteAlloc(delta)
 }
 
 func (g *State) newGrown(code *instr, narr, nhash int) *Table {
 	d := code.d()
 	if d == 0 {
 		if len(g.sites) >= 65535 {
+			g.noteAlloc(tableAllocBytes(narr, nhash))
 			return newTable(narr, nhash)
 		}
 		g.sites = append(g.sites, tabSite{})
@@ -165,11 +180,14 @@ func (g *State) newGrown(code *instr, narr, nhash int) *Table {
 	st := &g.sites[d-1]
 	if st.left > 0 {
 		st.left--
-		return newTable(narr, max(nhash, int(st.hint.node)))
+		nh := max(nhash, int(st.hint.node))
+		g.noteAlloc(tableAllocBytes(narr, nh))
+		return newTable(narr, nh)
 	}
 	st.hint = tabSize{node: min(st.prev.node, st.seen.node)}
 	st.left = siteEvery
 	st.prev, st.seen = st.seen, tabSize{}
+	g.noteAlloc(tableAllocBytes(narr, nhash))
 	t := newTable(narr, nhash)
 	t.site = d
 	return t

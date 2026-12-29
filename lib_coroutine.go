@@ -29,6 +29,7 @@ func coCreate(L *Thread) int {
 }
 
 func coWrap(L *Thread) int {
+	L.g.noteAlloc(goFuncBytes + int64(valueSize))
 	L.push(mkGoFn("wrap", goWrapCall, mkThread(coNew(L))))
 	return 1
 }

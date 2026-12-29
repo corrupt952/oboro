@@ -45,6 +45,7 @@ func (g *State) newRoot(p any) (*userdata, error) {
 }
 
 func (g *State) newRef(p reflect.Value, parent, key Value) *userdata {
+	g.noteAlloc(userdataBytes + 2*int64(valueSize))
 	return newUserdataUV(g.refMeta(p.Type().Elem()), p.Interface(), parent, key)
 }
 

@@ -104,7 +104,16 @@ func (L *Thread) hookInfo() HookInfo {
 
 // UsedMemory returns the approximate live Lua memory in bytes, matching
 // WithMemoryLimit accounting.
-func (g *State) UsedMemory() int64 { return g.liveSize() }
+func (g *State) UsedMemory() int64 {
+	x := g.ext()
+	g.drainHostAlloc(x)
+	live := g.liveSize()
+	x.lastLive, x.lastLiveAt = live, g.allocated
+	if lim := g.limits.memory; lim > 0 && lim == x.memLim && live <= lim {
+		g.memNext = max(g.memNext, addSat(g.allocated, max(lim-live, lim/8)))
+	}
+	return live
+}
 
 // SampleInfo describes the active frame when a safepoint sample callback runs.
 type SampleInfo struct {

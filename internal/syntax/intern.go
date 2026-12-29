@@ -8,9 +8,10 @@ import (
 const strEnv StrID = 1
 
 type interner struct {
-	strings []string
-	table   []internSlot
-	used    int
+	strings     []string
+	table       []internSlot
+	used        int
+	stringBytes int64
 }
 
 type internSlot struct {
@@ -49,6 +50,7 @@ func (in *interner) init(sizeHint int) {
 		in.table = make([]internSlot, size)
 	}
 	in.used = len(reservedSlots)
+	in.stringBytes = 0
 	for _, s := range reservedSlots {
 		in.place(s)
 	}
@@ -119,6 +121,7 @@ func (in *interner) addName(s string) (StrID, token) {
 func (in *interner) insert(i, h uint32, s string) StrID {
 	id := uint32(len(in.strings))
 	in.strings = append(in.strings, s)
+	in.stringBytes += int64(len(s))
 	in.table[i] = internSlot{h, id + 1}
 	in.used++
 	if in.used*4 > len(in.table)*3 {

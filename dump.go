@@ -195,7 +195,7 @@ func (u *undumper) want(bytes int64, work int) {
 	}
 	if bytes > 0 {
 		u.alloc += bytes
-		u.g.allocated += bytes
+		u.g.noteAlloc(bytes)
 		if u.g.limits.memory > 0 && u.alloc >= 1<<16 {
 			u.L.checkAlloc(u.alloc)
 		}

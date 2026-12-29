@@ -5,7 +5,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"runtime"
 	"strings"
 	"sync"
 	"unsafe"
@@ -93,11 +92,15 @@ func baseTostring(L *Thread) int {
 	v := L.arg(1)
 	if v.isNum() && L.metaOf(v) == nil {
 		v = numStrValue(v)
+		L.g.noteAlloc(int64(len(v.str())) + 32)
 	} else if !v.isStr() || L.strToString() {
 		if f := L.metaMethod(v, mmToString); f.isNil() {
-			v = mkStr(L.tostring(v))
+			s := L.tostring(v)
+			L.g.noteAlloc(int64(len(s)) + 32)
+			v = mkStr(s)
 		} else if v = L.callToString(f, v); v.isNum() {
 			v = numStrValue(v)
+			L.g.noteAlloc(int64(len(v.str())) + 32)
 		}
 	}
 	L.push(v)
@@ -693,6 +696,13 @@ func (L *Thread) loadChunk(src, chunkname string, env Value) (*closure, error) {
 func (L *Thread) compileInput(in *syntax.Input, chunkname string, env Value) (*closure, error) {
 	in.Tick = func() { L.work(0) }
 	g := L.g
+	if g.limits.memory > 0 {
+		in.MemCheck = func(bytes int64) {
+			if bytes >= 1<<16 {
+				L.checkAlloc(bytes / 2)
+			}
+		}
+	}
 	defer func(old *Thread) { g.loading = old }(g.loading)
 	if g.loading = nil; len(in.Src) >= chargeMin || !in.Done {
 		g.loading = L
@@ -706,6 +716,7 @@ func (L *Thread) compileInput(in *syntax.Input, chunkname string, env Value) (*c
 		return nil, err
 	}
 	c := makeClosure(p)
+	g.noteAlloc(closureBytes + int64(len(c.ups()))*(ptrBytes+upvalBytes))
 	for i := range c.ups() {
 		u := &upval{}
 		u.v = &u.closed
@@ -713,6 +724,9 @@ func (L *Thread) compileInput(in *syntax.Input, chunkname string, env Value) (*c
 	}
 	if len(c.ups()) > 0 {
 		c.ups()[0].closed = env
+	}
+	if g.limits.memory > 0 && g.allocated > g.memNext {
+		L.checkMemory(g.ext())
 	}
 	return c, nil
 }
@@ -832,8 +846,6 @@ type pieces struct {
 	f    Value
 	src  []byte
 	room growth
-	base int64
-	seen int
 }
 
 type pieceFail int
@@ -874,20 +886,6 @@ func (r *pieces) next() (string, bool) {
 	n := len(r.src) + len(s)
 	r.room.want(L, n)
 	L.g.chargeSrc(len(s))
-	if lim := L.g.limits.memory; lim > 0 && n-r.seen >= 1<<16 {
-		h := heapBytes()
-		if r.seen == 0 || h < r.base {
-			r.base = h
-		}
-		if h-r.base > 2*lim {
-			runtime.GC()
-			if h = heapBytes(); h-r.base > 2*lim {
-				L.throw(memLimitErr)
-			}
-			r.base = min(r.base, h)
-		}
-		r.seen = n
-	}
 	r.src = append(r.src, s...)
 	return unsafe.String(unsafe.SliceData(r.src), len(r.src)), s == ""
 }

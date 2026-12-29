@@ -92,6 +92,8 @@ func WithBinaryChunks() Option { return func(c *config) { c.binary = true } }
 // WithoutEnv ignores environment variables such as LUA_PATH.
 func WithoutEnv() Option { return func(c *config) { c.noEnv = true } }
 
+const initStateLive = 128 << 10
+
 type ext struct {
 	gc          gcState
 	types       map[reflect.Type]*Table
@@ -121,9 +123,9 @@ type ext struct {
 	finOn       bool
 	finRun      int64
 	finUse      int64
-	memNext     int64
-	heapLow     int64
-	heapRoom    int64
+	memLim      int64
+	lastLive    int64
+	lastLiveAt  int64
 	shapes      map[*fieldSet]*shape
 	lastSet     *fieldSet
 	lastForm    *shape
@@ -159,7 +161,7 @@ func (g *State) ext() *ext {
 		g.extCache = x
 		return x
 	}
-	x := &ext{}
+	x := &ext{lastLive: initStateLive}
 	g.registry.setStr(g.main, extKey, mkUD(&userdata{hdr: hdr{KUserdata}, data: x}))
 	g.extCache = x
 	return x
@@ -206,6 +208,9 @@ func New(opts ...Option) *State {
 			g.globals.setStr(L, g.intern(name), Nil)
 		}
 	}
+	if c.memory > 0 {
+		g.SetMemoryLimit(c.memory)
+	}
 	return g
 }
 
@@ -248,6 +253,7 @@ func (g *State) loadChunk(src, name string, env Value) (*closure, error) {
 		return nil, g.syntaxError(err)
 	}
 	cl := makeClosure(p)
+	g.noteAlloc(closureBytes + int64(len(cl.ups()))*(ptrBytes+upvalBytes))
 	for i := range cl.ups() {
 		u := &upval{}
 		u.v = &u.closed
@@ -652,7 +658,10 @@ func (L *Thread) room(n int) *Error {
 func (g *State) Globals() *Table { return g.hold(mkTable(g.globals)).tab() }
 
 // NewTable creates an empty table.
-func (g *State) NewTable() *Table { return g.hold(mkTable(newTable(0, 0))).tab() }
+func (g *State) NewTable() *Table {
+	g.noteAlloc(tableBytes)
+	return g.hold(mkTable(newTable(0, 0))).tab()
+}
 
 // NewTableCap creates an empty table pre-sized for narr sequence elements and nhash hash entries.
 func (g *State) NewTableCap(narr, nhash int) *Table {
@@ -668,7 +677,7 @@ func (g *State) NewTableCap(narr, nhash int) *Table {
 	if nhash > 0 {
 		nodes = int64(1) << bits.Len64(uint64(nhash-1))
 	}
-	g.allocated += int64(narr)*int64(valueSize) + nodes*int64(nodeSize) + 80
+	g.noteAlloc(int64(narr)*int64(valueSize) + nodes*int64(nodeSize) + tableBytes)
 	return g.hold(mkTable(newTable(narr, nhash))).tab()
 }
 
@@ -685,19 +694,36 @@ func (g *State) SetMemoryLimit(bytes int64) {
 	if x.gc.given != nil {
 		x.gc.given.mem = bytes
 	}
-	x.memNext, x.heapRoom = bytes, bytes
-	if bytes > 0 {
-		x.heapLow = heapBytes()
-	} else {
-		x.heapLow = 0
+	g.drainHostAlloc(x)
+	g.syncMemLimit(x)
+	if x.depth > 0 {
+		if x.limited {
+			g.settle(x)
+		} else if x.sampleFn != nil && !x.finOn {
+			if d := x.sampleSlice - g.budget; d > 0 {
+				x.sampleLeft -= d
+			}
+			x.sampleSlice = 0
+		}
 	}
 	x.limited = g.limits.steps > 0 || g.limits.memory > 0 || x.timeout > 0 || x.ctx != nil
 	if x.depth > 0 {
-		g.settle(x)
 		if x.limited {
 			g.refill(x)
+			if bytes > 0 && g.allocated > g.memNext {
+				g.hurry()
+			}
 		} else {
-			g.budget = freeBudget
+			n := int64(freeBudget)
+			if x.gc.active {
+				n = gcSlice
+			}
+			if x.sampleFn != nil && !x.finOn {
+				n = min(n, sampleBudget(x.sampleLeft))
+				x.sampleSlice, g.budget = n, n
+			} else {
+				g.budget = n
+			}
 		}
 	}
 }

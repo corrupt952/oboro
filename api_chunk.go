@@ -139,7 +139,7 @@ func cloneProto(g *State, L *Thread, src *proto, alloc *int64) *proto {
 			L.checkAlloc(*alloc)
 		}
 	}
-	g.allocated += need
+	g.noteAlloc(need)
 	p := *src
 	p.Code = slices.Clone(src.Code)
 	if len(src.loops) > 0 {

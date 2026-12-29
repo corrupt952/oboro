@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"math"
-	"runtime/metrics"
 	"time"
 )
 
@@ -87,12 +86,14 @@ func (g *State) arm(x *ext) {
 	if x.timeout > 0 {
 		g.limits.deadline = time.Now().Add(x.timeout).UnixNano()
 	}
-	if x.memNext == 0 {
-		x.memNext, x.heapRoom = g.limits.memory, g.limits.memory
-		x.heapLow = heapBytes()
+	if g.limits.memory > 0 {
+		g.drainHostAlloc(x)
+	}
+	if g.limits.memory != x.memLim {
+		g.syncMemLimit(x)
 	}
 	g.refill(x)
-	if due {
+	if due || g.limits.memory > 0 && g.allocated > g.memNext {
 		g.hurry()
 	}
 }
@@ -282,9 +283,11 @@ func (L *Thread) checkLimits() {
 		L.throwLimit(g.errorValue(err), nil)
 	}
 	if g.limits.memory > 0 {
-		h := heapBytes()
-		x.heapLow = min(x.heapLow, h)
-		if g.allocated > x.memNext || h-x.heapLow > x.heapRoom {
+		g.drainHostAlloc(x)
+		if g.limits.memory != x.memLim {
+			g.syncMemLimit(x)
+		}
+		if g.allocated > g.memNext {
 			L.checkMemory(x)
 		}
 	}
@@ -309,11 +312,41 @@ func (g *State) hurry() {
 	if g.budget > 0 {
 		if x := g.ext(); x.limited {
 			x.slice -= g.budget
-		} else if x.sampleFn != nil {
+		} else if x.sampleFn != nil && x.sampleSlice >= g.budget {
 			x.sampleSlice -= g.budget
 		}
 		g.budget = 0
 	}
+}
+
+func addSat(a, b int64) int64 {
+	if b > math.MaxInt64-a {
+		return math.MaxInt64
+	}
+	return a + b
+}
+
+func (g *State) noteAlloc(n int64) {
+	g.allocated += n
+	if g.allocated > g.memNext {
+		g.hurry()
+	}
+}
+
+func (g *State) drainHostAlloc(x *ext) {
+	if h := x.gc.given; h != nil && h.hostAlloc.Load() != 0 {
+		g.allocated += h.hostAlloc.Swap(0)
+	}
+}
+
+func (g *State) syncMemLimit(x *ext) {
+	lim := g.limits.memory
+	x.memLim = lim
+	if lim <= 0 {
+		g.memNext = math.MaxInt64
+		return
+	}
+	g.memNext = addSat(x.lastLiveAt, max(lim-x.lastLive, 0))
 }
 
 func (L *Thread) over(n int) bool {
@@ -423,43 +456,60 @@ func (L *Thread) loopLine() {
 	}
 }
 
-func heapBytes() int64 {
-	s := [1]metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
-	metrics.Read(s[:])
-	return int64(s[0].Value.Uint64())
-}
-
-const maxAlloc = math.MaxInt >> 1
+const (
+	maxAlloc       = math.MaxInt >> 1
+	tableBytes     = 80
+	userdataBytes  = 40
+	closureBytes   = 32
+	upvalBytes     = 24
+	threadBytes    = 200
+	coMemBytes     = 832
+	goFuncBytes    = 64
+	strObjBytes    = 32
+	protoBytes     = 160
+	upvalDescBytes = 8
+	locVarBytes    = 32
+	ptrBytes       = 8
+	luaFileBytes   = 64
+	gmatchBytes    = 160
+)
 
 func (L *Thread) checkAlloc(n int64) {
 	if n > maxAlloc {
 		L.throw(mkStr("not enough memory"))
 	}
 	g := L.g
-	if g.limits.memory <= 0 {
+	lim := g.limits.memory
+	if lim <= 0 {
 		return
 	}
-	if n > g.limits.memory {
+	if n > lim {
 		L.throw(memLimitErr)
 	}
 	x := g.ext()
-	if g.allocated+n > max(x.memNext, g.limits.memory) {
-		g.allocated = g.liveSize() + n
-		L.afterCount(x)
-		g.allocated -= n
+	g.drainHostAlloc(x)
+	if lim != x.memLim {
+		g.syncMemLimit(x)
+	}
+	if n > g.memNext-g.allocated {
+		live := g.liveSize()
+		x.lastLive, x.lastLiveAt = live, g.allocated
+		if live+n > lim {
+			g.memNext = g.allocated
+			L.throw(memLimitErr)
+		}
+		g.memNext = addSat(g.allocated, max(lim-live, lim/8))
 	}
 }
 
 func (L *Thread) checkMemory(x *ext) {
-	L.g.allocated = L.g.liveSize()
-	L.afterCount(x)
-}
-
-func (L *Thread) afterCount(x *ext) {
-	lim := L.g.limits.memory
-	if L.g.allocated > lim {
+	g := L.g
+	lim := g.limits.memory
+	live := g.liveSize()
+	x.lastLive, x.lastLiveAt = live, g.allocated
+	if live > lim {
+		g.memNext = g.allocated
 		L.throw(memLimitErr)
 	}
-	x.memNext = max(lim, L.g.allocated+lim/8)
-	x.heapLow, x.heapRoom = heapBytes(), max(lim-L.g.allocated, lim/8)
+	g.memNext = addSat(g.allocated, max(lim-live, lim/8))
 }
