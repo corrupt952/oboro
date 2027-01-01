@@ -116,9 +116,28 @@ Import [`github.com/corrupt952/oboro/meter`](meter) to measure selected calls fr
 
 `Emit` runs synchronously after each sample. Set `Emit: meter.Trace` to log `oboro.call` events to an active Go execution trace, including a [flight recorder](meter/meter_test.go). When tracing is disabled, `meter.Trace` is a zero-allocation no-op. The application starts and stops tracing and can take a snapshot with `FlightRecorder.WriteTo`. The events omit Lua arguments, results and error text.
 
+### Inspecting a running call
+
+From a Go callback, use `g := thread.State()` and pass a buffer such as `var frames [8]oboro.Frame` to `n := oboro.Frames(g, frames[:])`. The first `n` entries start with the current Go function at level 0. In a `State.SetHook` callback, level 0 is the function being observed. Stack inspection runs on the calling goroutine and works with `LibSafe`.
+
+Lua frames report the file or label, definition line, current line, zero-based PC and base opcode. Literal chunks appear as `[string]`. Names are best effort, missing lines are zero and Go frames use PC −1. A tail call can replace its caller. Use `oboro.Locals(g, level, buf)` to copy named Lua locals in declaration order. Both functions stop at the length of the destination and return the number written. A copied table still refers to the original object. Clear reused local buffers to release references.
+
+Use `run := meter.BindTrace(fn, r)` and register Go callbacks with `meter.TraceHost(callback, r)` using the same recorder. When Go tracing is active, each sampled call gets an `oboro.lua` task and each wrapped callback gets an `oboro.host` region. The trace logs the start, numeric caller positions and opcodes from the top eight frames, and the reason and best available line for a returned error. Set `Emit: meter.Trace` for completion events. The returned error retains its normal traceback. An error caught by Lua does not count as a failed call.
+
+To compare a caught callback error, a failed call and a successful retry, run the following commands from the repository root. In the trace viewer, open **User-defined tasks** and select `oboro.lua`. Only the second call has an `oboro.failure` event.
+
+```sh
+go test -run '^TestTraceHostRecovery$' -trace=oboro.trace ./meter
+go tool trace oboro.trace
+```
+
+For a short investigation, declare `var h meter.History` and call `h.Record(g)` in your hook. `h.Count()` counts observations, `h.Recent()` copies the last 256 top frames in order, and `h.Stack()` copies up to eight frames from the last observation. Start each investigation with an empty history. These snapshots include names and omit local values. A count hook with interval 1 can distinguish branches on the same line. Hooks change the execution path and can be expensive. At selected boundaries, `meter.TraceMemory(ctx, g)` writes the estimated live bytes to the trace. It skips the `g.UsedMemory()` scan when tracing is disabled.
+
 ### Sandboxing and limits
 
-Step, timeout, and context limits cannot be caught by Lua's `pcall` or `xpcall`; memory limits raise a catchable `ErrMemoryLimit`.
+When the VM detects a step limit, timeout or context cancellation, Lua's `pcall` and `xpcall` cannot catch it. Memory limits raise a catchable `ErrMemoryLimit`.
+
+Timeouts are cooperative. A Go callback can wait on `Thread.Context().Done()`. Returning `ctx.Err()` from the callback raises an ordinary error that Lua can catch. If the callback returns normally, the VM also checks for expiry before returning to the host. The `WithTimeout` deadline expires at the exact boundary.
 
 ```go
 var out strings.Builder

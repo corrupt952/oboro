@@ -201,3 +201,92 @@ func BenchmarkRecent(b *testing.B) {
 		}
 	})
 }
+
+func BenchmarkInspect(b *testing.B) {
+	for _, mode := range []string{"direct", "frames", "locals", "line", "pc", "memory"} {
+		b.Run(mode, func(b *testing.B) {
+			var frames [4]oboro.Frame
+			var locals [4]oboro.Local
+			g, f := inspectSetup(b, func(l *oboro.Thread) int {
+				switch mode {
+				case "frames":
+					if oboro.Frames(l.State(), frames[:]) != 3 {
+						b.Fatal(frames)
+					}
+				case "locals":
+					if oboro.Locals(l.State(), 1, locals[:]) != 2 {
+						b.Fatal(locals)
+					}
+				}
+				l.Push(31)
+				return 1
+			})
+			if mode == "line" || mode == "pc" {
+				ev := oboro.HookLine
+				if mode == "pc" {
+					ev = oboro.HookCount
+				}
+				var h meter.History
+				g.SetHook(ev, 1, func(oboro.HookInfo) error {
+					h.Record(g)
+					return nil
+				})
+				defer g.RemoveHook()
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				if v, err := f.Call(true); err != nil || len(v) != 1 {
+					b.Fatal(v, err)
+				}
+				if mode == "memory" {
+					g.UsedMemory()
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkBindTrace(b *testing.B) {
+	for _, mode := range []string{"direct", "off", "call64", "every1024", "every64", "every1"} {
+		b.Run(mode, func(b *testing.B) {
+			host := oboro.GoFn(func(l *oboro.Thread) int {
+				l.Push(31)
+				return 1
+			})
+			r := &meter.Recorder{Every: 64, Emit: meter.Trace}
+			if mode != "direct" && mode != "call64" {
+				host = meter.TraceHost(host, r)
+			}
+			_, fn := inspectSetup(b, host)
+			run := fn.CallContext
+			if mode == "call64" {
+				run = meter.BindContext(fn, r)
+			} else if mode != "direct" {
+				run = meter.BindTrace(fn, r)
+			}
+			switch mode {
+			case "every1":
+				r.Every = 1
+			case "every1024":
+				r.Every = 1024
+			}
+			if mode != "off" {
+				if trace.IsEnabled() {
+					b.Skip("tracing already active")
+				}
+				fr := trace.NewFlightRecorder(trace.FlightRecorderConfig{})
+				if err := fr.Start(); err != nil {
+					b.Fatal(err)
+				}
+				defer fr.Stop()
+			}
+			ctx := b.Context()
+			b.ReportAllocs()
+			for b.Loop() {
+				if v, err := run(ctx, true); err != nil || len(v) != 1 {
+					b.Fatal(v, err)
+				}
+			}
+		})
+	}
+}

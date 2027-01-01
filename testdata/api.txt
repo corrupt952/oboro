@@ -28,10 +28,20 @@ const LibTable Lib
 const LibUTF8 Lib
 field Error.Traceback string
 field Error.Value Value
+field Frame.Kind Kind
+field Frame.Line int
+field Frame.LineDefined int
+field Frame.Name string
+field Frame.Op string
+field Frame.PC int
+field Frame.Source string
+field Frame.TailCall bool
 field HookInfo.Event HookEvent
 field HookInfo.Line int
 field HookInfo.Name string
 field HookInfo.Source string
+field Local.Name string
+field Local.Value Value
 field SampleInfo.Line int
 field SampleInfo.Name string
 field SampleInfo.PC int
@@ -42,9 +52,11 @@ func Compile(src string, name string) (*CompiledChunk, error)
 func CompileFile(path string) (*CompiledChunk, error)
 func CompileNamed(src string, file string) (*CompiledChunk, error)
 func Eval[T any](g *State, src string, args ...any) (T, error)
+func Frames(g *State, dst []Frame) int
 func GetIn[T any](g *State, t *Table, path string) (T, error)
 func GetStrict[T any](g *State, path string) (T, error)
 func Get[T any](g *State, path string) (T, error)
+func Locals(g *State, level int, dst []Local) int
 func New(opts ...Option) *State
 func RegisterType[T any](g *State, methods ...Methods) error
 func ViewSlice[T any](s []T) SliceView[T]
@@ -138,12 +150,14 @@ method Value.UserData() (any, bool)
 type CompiledChunk struct
 type Coroutine struct
 type Error struct
+type Frame struct
 type Function struct
 type GoFn func(L *Thread) int
 type HookEvent uint8
 type HookInfo struct
 type Kind uint8
 type Lib uint32
+type Local struct
 type Methods map[string]any
 type Option
 type SampleInfo struct
