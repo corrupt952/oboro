@@ -264,9 +264,12 @@ func (s *ioState) forget(p *luaFile) {
 func (s *ioState) collect(p *luaFile) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.open[p] {
-		return
+	if s.open[p] {
+		s.collectLocked(p)
 	}
+}
+
+func (s *ioState) collectLocked(p *luaFile) {
 	delete(s.open, p)
 	_ = p.close()
 	if p.cmd != nil {
@@ -349,36 +352,36 @@ func openPath(name, mode string) (*os.File, error) {
 	return f, err
 }
 
+func fileLimitError(err error) bool {
+	return errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE)
+}
+
 func (s *ioState) retry(g *State, open func() (*os.File, error)) (*os.File, error) {
 	f, err := open()
-	if (errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE)) && s.reclaim(g) {
-		f, err = open()
+	if !fileLimitError(err) || time.Since(s.futile) < 100*time.Millisecond {
+		return f, err
+	}
+	s.reclaim(g)
+	f, err = open()
+	if fileLimitError(err) {
+		s.futile = time.Now()
 	}
 	return f, err
 }
 
-func (s *ioState) reclaim(g *State) bool {
-	const pause, wait = 100 * time.Millisecond, 10 * time.Millisecond
-	if time.Since(s.futile) < pause {
-		return false
-	}
-	count := func() int {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		return len(s.open)
-	}
-	n := count()
+func (s *ioState) reclaim(g *State) {
 	if s.exposed {
 		g.collect(g.cur)
 	}
 	runtime.GC()
-	for end := time.Now().Add(wait); time.Now().Before(end); time.Sleep(50 * time.Microsecond) {
-		if count() < n {
-			return true
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for p := range s.open {
+		if p.ud.Value() == nil {
+			s.collectLocked(p)
+			return
 		}
 	}
-	s.futile = time.Now()
-	return false
 }
 
 func (s *ioState) mustOpen(L *Thread, name, mode string) Value {

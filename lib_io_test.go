@@ -6,6 +6,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -102,6 +103,80 @@ func TestReopenAfterReclaim(t *testing.T) {
 	if _, err := s.retry(g, full); err != nil || tries != 2 {
 		t.Errorf("after %d tries: %v", tries, err)
 	}
+}
+
+func TestReopenCleanupTiming(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		err     syscall.Errno
+		cleaned bool
+	}{
+		{"pending", syscall.EMFILE, false},
+		{"already_closed", syscall.ENFILE, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := New()
+			defer g.Close()
+			s := ioGet(g.main)
+			f, err := os.CreateTemp(t.TempDir(), "reclaim")
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := &luaFile{f: f, w: []byte("buffered")}
+			s.open[p] = true
+			defer s.collect(p)
+			tries := 0
+			_, err = s.retry(g, func() (*os.File, error) {
+				tries++
+				if tries == 1 {
+					if tc.cleaned {
+						s.collect(p)
+					}
+					return nil, &os.PathError{Op: "open", Path: "x", Err: tc.err}
+				}
+				if s.open[p] || !p.closed {
+					t.Fatal("retry before close")
+				}
+				return nil, nil
+			})
+			if err != nil || tries != 2 {
+				t.Fatalf("after %d tries: %v", tries, err)
+			}
+			if data, err := os.ReadFile(f.Name()); err != nil || string(data) != "buffered" {
+				t.Fatalf("flushed %q: %v", data, err)
+			}
+		})
+	}
+}
+
+func TestReopenRetryCooldown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := New()
+		defer g.Close()
+		s := ioGet(g.main)
+		check := func(results ...error) {
+			t.Helper()
+			tries := 0
+			_, err := s.retry(g, func() (*os.File, error) {
+				if tries == len(results) {
+					t.Fatalf("unexpected retry after %v", results)
+				}
+				tries++
+				return nil, results[tries-1]
+			})
+			if tries != len(results) || err != results[len(results)-1] {
+				t.Fatalf("got %d attempts and %v, want %v", tries, err, results)
+			}
+		}
+		check(syscall.EACCES)
+		check(syscall.EMFILE, syscall.EACCES)
+		check(syscall.ENFILE, nil)
+		check(syscall.ENFILE, syscall.EMFILE)
+		time.Sleep(100*time.Millisecond - time.Nanosecond)
+		check(syscall.EMFILE)
+		time.Sleep(time.Nanosecond)
+		check(syscall.EMFILE, nil)
+	})
 }
 
 func TestReopenAllInUse(t *testing.T) {
