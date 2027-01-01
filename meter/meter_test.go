@@ -482,6 +482,28 @@ func TestHooks(t *testing.T) {
 	}
 }
 
+func TestBoundProtectedError(t *testing.T) {
+	g := oboro.New()
+	defer g.Close()
+	fn := load(t, g, "if ... then return pcall(error, 'caught', 0) end error('uncaught', 0)")
+	var r meter.Recorder
+	run := meter.BindContext(fn, &r)
+	v, err := run(t.Context(), true)
+	if err != nil || len(v) != 2 || v[0].String() != "false" || v[1].String() != "caught" {
+		t.Fatal(v, err)
+	}
+	var luaErr *oboro.Error
+	if _, err := run(t.Context(), false); !errors.As(err, &luaErr) {
+		t.Fatal(err)
+	}
+	if got := r.Stats(); got != (meter.Stats{Calls: 2, Samples: 2, Errors: 1}) {
+		t.Fatal(got)
+	}
+	if got := r.Recent(); len(got) != 2 || got[0].Failed || !got[1].Failed {
+		t.Fatal(got)
+	}
+}
+
 func TestStepLimit(t *testing.T) {
 	g := oboro.New(oboro.WithStepLimit(1100))
 	defer g.Close()

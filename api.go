@@ -335,7 +335,7 @@ func (f Function) Call(args ...any) ([]Value, error) {
 	if f.g == nil {
 		return nil, errZeroFunc
 	}
-	return f.g.Call(f.v, args...)
+	return f.g.callValue(f.v, args)
 }
 
 var errZeroFunc = errors.New("lua: call of a zero Function")
@@ -345,7 +345,7 @@ func (f Function) CallContext(ctx context.Context, args ...any) ([]Value, error)
 	if f.g == nil {
 		return nil, errZeroFunc
 	}
-	return f.g.CallContext(ctx, f.v, args...)
+	return f.g.withContext(ctx, func() ([]Value, error) { return f.g.callValue(f.v, args) })
 }
 
 // Load compiles src into a Function without executing it. name follows Lua's
@@ -392,7 +392,7 @@ func (g *State) DoString(src string, args ...any) ([]Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	return g.Call(f.v, args...)
+	return f.Call(args...)
 }
 
 // DoFile reads, compiles, and executes path.
@@ -401,7 +401,7 @@ func (g *State) DoFile(path string, args ...any) ([]Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	return g.Call(f.v, args...)
+	return f.Call(args...)
 }
 
 // Call invokes fn (Function, Value, Go func, or dotted global name) and returns
@@ -429,20 +429,7 @@ func (g *State) Call(fn any, args ...any) ([]Value, error) {
 		}
 		f = v
 	}
-	var few [8]Value
-	vals := few[:0]
-	for i, a := range args {
-		v, err := toValue(g, a, 0)
-		if err != nil {
-			return nil, fmt.Errorf("argument %d: %w", i+1, err)
-		}
-		vals = append(vals, v)
-	}
-	res, e := g.callValues(f, vals)
-	if e != nil {
-		return nil, e
-	}
-	return res, nil
+	return g.callValue(f, args)
 }
 
 // Interrupt stops running Lua code with msg from any goroutine or signal
@@ -604,7 +591,22 @@ func (x *ext) leave(L *Thread) {
 	}
 }
 
-func (g *State) callValues(f Value, args []Value) ([]Value, *Error) {
+func (g *State) callValue(f Value, args []any) ([]Value, error) {
+	var few [8]Value
+	var vals []Value
+	if len(args) <= len(few) {
+		vals = few[:len(args)]
+	} else {
+		vals = make([]Value, len(args))
+	}
+	for i, a := range args {
+		v, err := toValue(g, a, 0)
+		if err != nil {
+			return nil, fmt.Errorf("argument %d: %w", i+1, err)
+		}
+		vals[i] = v
+	}
+
 	x := g.ext()
 	if x.depth == 0 {
 		if !x.inWith && x.ctx != nil {
@@ -618,14 +620,14 @@ func (g *State) callValues(f Value, args []Value) ([]Value, *Error) {
 	L := g.cur
 	defer x.leave(L)
 	start := L.frames[len(L.frames)-1].top
-	if e := L.room(len(args)); e != nil {
+	if e := L.room(len(vals)); e != nil {
 		return nil, e
 	}
 	L.push(f)
-	for _, a := range args {
+	for _, a := range vals {
 		L.push(a)
 	}
-	if e := L.pcallAt(len(args), -1); e != nil {
+	if e := L.pcallAt(len(vals), -1); e != nil {
 		L.frames[len(L.frames)-1].top = start
 		g.hold(e.Value)
 		if e.msg = e.text; !e.hasText {

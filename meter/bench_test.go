@@ -42,6 +42,64 @@ func TestDisabledAllocations(t *testing.T) {
 	}
 }
 
+func TestBoundCallAllocations(t *testing.T) {
+	g := oboro.New()
+	defer g.Close()
+	f := load(t, g, "return")
+	args := []any{17, 25}
+	ctx := t.Context()
+	for _, r := range []*meter.Recorder{nil, {Every: 64}} {
+		run, runCtx := meter.Bind(f, r), meter.BindContext(f, r)
+		n := testing.AllocsPerRun(512, func() {
+			if _, err := run(args...); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := runCtx(ctx, args...); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if n != 0 {
+			t.Fatalf("bound calls with reusable arguments and no results allocated %v times", n)
+		}
+	}
+}
+
+func BenchmarkBoundArgs(b *testing.B) {
+	g := oboro.New(oboro.WithLibs(oboro.LibSafe))
+	defer g.Close()
+	fn, err := g.Load("local a, b = ...; return a + b", "=add")
+	if err != nil {
+		b.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		r    *meter.Recorder
+	}{
+		{"disabled", nil},
+		{"every64", &meter.Recorder{Every: 64}},
+	} {
+		b.Run(tc.name+"/variadic", func(b *testing.B) {
+			run := meter.Bind(fn, tc.r)
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := run(17, 25); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+		b.Run(tc.name+"/reuse", func(b *testing.B) {
+			run := meter.Bind(fn, tc.r)
+			args := []any{17, 25}
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := run(args...); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 func BenchmarkCall(b *testing.B) {
 	g := oboro.New()
 	defer g.Close()
