@@ -258,6 +258,45 @@ func TestMixedTableAsAny(t *testing.T) {
 	}
 }
 
+func TestFunctionCallArguments(t *testing.T) {
+	g := New()
+	defer g.Close()
+	fn, err := g.Load("return ...", "=args")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []int{0, 1, 8, 9, 17} {
+		args := make([]any, n)
+		for i := range args {
+			args[i] = i + 1
+		}
+		check := func(v []Value, err error) {
+			t.Helper()
+			if err != nil || len(v) != n {
+				t.Fatalf("argc=%d got %v, %v", n, v, err)
+			}
+			for i := range v {
+				if x, ok := v[i].Int(); !ok || x != int64(i+1) {
+					t.Fatalf("argc=%d result %d = %v", n, i, v[i])
+				}
+			}
+		}
+		check(fn.Call(args...))
+		check(fn.CallContext(t.Context(), args...))
+		check(g.Call(fn, args...))
+		check(g.Call(fn.Value(), args...))
+	}
+	bad := map[any]int{nil: 1}
+	if _, err := fn.Call(1, bad); err == nil || !strings.HasPrefix(err.Error(), "argument 2: ") {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := fn.CallContext(ctx, bad); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}
+
 func TestCallByNameAndNestedField(t *testing.T) {
 	type shape struct {
 		Pos   point

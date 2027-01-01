@@ -66,12 +66,14 @@ func (L *Thread) setGoHook(f Value, mask int, count int64) {
 	L.setHook(mask, count)
 }
 
+func isGoHook(f *goFunc) bool {
+	return f != nil && len(f.ups) == 1 && f.ups[0].p == mkStrObj(goHookMark).p
+}
+
 func inheritHook(g *State, co *Thread) {
-	if f, h := g.main.hook, g.main.hs; f.kind() == KGoFn {
-		if ups := f.gfn().ups; len(ups) == 1 && ups[0].p == mkStrObj(goHookMark).p {
-			co.hook = f
-			co.setHook(h.mask, h.count)
-		}
+	if f, h := g.main.hook, g.main.hs; f.kind() == KGoFn && isGoHook(f.gfn()) {
+		co.hook = f
+		co.setHook(h.mask, h.count)
 	}
 }
 
@@ -206,9 +208,13 @@ func (L *Thread) runSample(x *ext) {
 	fi := len(L.frames) - 1
 	oldTop, oldLTop, oldAtLoop := L.frames[fi].top, L.top, L.g.atLoop
 	L.frames[fi].top = L.freeTop()
+	if oldAtLoop {
+		L.loopFrame = int32(fi)
+	}
 	L.g.atLoop = false
 	x.inSample = true
 	defer func() {
+		L.loopFrame = 0
 		L.g.atLoop = oldAtLoop
 		L.top = oldLTop
 		if fi < len(L.frames) {
@@ -245,4 +251,117 @@ func (L *Thread) runSample(x *ext) {
 		L.loopLine()
 		L.throwGo(err)
 	}
+}
+
+type Frame struct {
+	Source      string
+	Name        string
+	Op          string
+	PC          int
+	Line        int
+	LineDefined int
+	Kind        Kind
+	TailCall    bool
+}
+
+type Local struct {
+	Name  string
+	Value Value
+}
+
+func frameIndex(L *Thread, level int) int {
+	if level < 0 || level >= len(L.frames)-1 {
+		return -1
+	}
+	i := len(L.frames) - 1 - level
+	if h := L.hs; h != nil && h.in && i <= h.frame && h.frame < len(L.frames) && isGoHook(L.frames[h.frame].gf) {
+		i--
+	}
+	return i
+}
+
+func inspectPC(L *Thread, i int) int {
+	if i == int(L.loopFrame) {
+		return int(L.frames[i].pc)
+	}
+	return dbgPC(L, i)
+}
+
+func Frames(g *State, dst []Frame) int {
+	L := g.cur
+	for n := range dst {
+		i := frameIndex(L, n)
+		if i < 1 {
+			return n
+		}
+		f := &L.frames[i]
+		info := Frame{Kind: KGoFn, Source: "[Go]", PC: -1, TailCall: f.tail}
+		if f.cl != nil {
+			p := f.cl.p
+			info.Kind = KLuaFn
+			info.Source = "[string]"
+			if s := p.Source; len(s) != 0 && (s[0] == '@' || s[0] == '=') {
+				info.Source = s[1:]
+			}
+			info.LineDefined = int(p.LineDef)
+			info.PC = inspectPC(L, i)
+			info.Line = max(0, f.lineAt(info.PC))
+			if info.PC < len(p.Code) {
+				info.Op = instructionNames[p.Code[info.PC].op()]
+			}
+		}
+		if caller := &L.frames[i-1]; !f.tail && !f.entry && !L.isHook(i) && caller.cl != nil {
+			_, info.Name = calledName(caller.cl.p, inspectPC(L, i-1))
+		}
+		if info.Name == "" && f.gf != nil {
+			info.Name = f.gf.name
+		}
+		dst[n] = info
+	}
+	return len(dst)
+}
+
+func Locals(g *State, level int, dst []Local) int {
+	L := g.cur
+	i := frameIndex(L, level)
+	if i < 1 || L.frames[i].cl == nil || len(dst) == 0 {
+		return 0
+	}
+	f := &L.frames[i]
+	pc := int32(inspectPC(L, i))
+	n := 0
+	for _, v := range f.cl.p.Locals {
+		if v.StartPC > pc || n == len(dst) {
+			break
+		}
+		if pc >= v.EndPC || v.Name == "" || v.Name[0] == '(' {
+			continue
+		}
+		dst[n] = Local{Name: v.Name, Value: g.hold(L.stack[int(f.base)+int(v.Reg)])}
+		n++
+	}
+	return n
+}
+
+var instructionNames = [opCount]string{
+	opMove: "MOVE", opLoadI: "LOADI", opLoadK: "LOADK", opLoadNil: "LOADNIL",
+	opLoadBool: "LOADBOOL", opGetUp: "GETUP", opSetUp: "SETUP", opGetGlobal: "GETGLOBAL",
+	opSetGlobal: "SETGLOBAL", opSetGlobalK: "SETGLOBALK", opGetField: "GETFIELD", opSetField: "SETFIELD",
+	opSetFieldK: "SETFIELDK", opGetIndex: "GETINDEX", opSetIndex: "SETINDEX", opSetIndexK: "SETINDEXK",
+	opGetInt: "GETINT", opSetInt: "SETINT", opSelf: "SELF", opNewTable: "NEWTABLE",
+	opSetList: "SETLIST", opClosure: "CLOSURE", opVararg: "VARARG", opAdd: "ADD",
+	opSub: "SUB", opMul: "MUL", opDiv: "DIV", opMod: "MOD",
+	opPow: "POW", opIDiv: "IDIV", opBAnd: "BAND", opBOr: "BOR",
+	opBXor: "BXOR", opShl: "SHL", opShr: "SHR", opAddK: "ADDK",
+	opSubK: "SUBK", opMulK: "MULK", opDivK: "DIVK", opModK: "MODK",
+	opPowK: "POWK", opIDivK: "IDIVK", opBAndK: "BANDK", opBOrK: "BORK",
+	opBXorK: "BXORK", opShlK: "SHLK", opShrK: "SHRK", opKArith: "KARITH",
+	opUnm: "UNM", opBNot: "BNOT", opNot: "NOT", opLen: "LEN",
+	opConcat: "CONCAT", opJmp: "JMP", opLoop: "LOOP", opTest: "TEST",
+	opTestSet: "TESTSET", opEqJ: "EQJ", opLtJ: "LTJ", opLeJ: "LEJ",
+	opEqKJ: "EQKJ", opLtKJ: "LTKJ", opLeKJ: "LEKJ", opGtKJ: "GTKJ",
+	opGeKJ: "GEKJ", opCall: "CALL", opTailCall: "TAILCALL", opReturn: "RETURN",
+	opReturn0: "RETURN0", opReturn1: "RETURN1", opForPrep: "FORPREP", opForLoop: "FORLOOP",
+	opTForPrep: "TFORPREP", opTForCall: "TFORCALL", opTForLoop: "TFORLOOP", opClose: "CLOSE",
+	opTBC: "TBC", opVarargPrep: "VARARGPREP", opCheckGlobal: "CHECKGLOBAL",
 }

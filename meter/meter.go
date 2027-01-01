@@ -32,6 +32,7 @@ type Recorder struct {
 
 	stats  Stats
 	recent [256]Event
+	active activeTrace
 }
 
 // Bind wraps fn.Call to record calls into r. A nil r returns fn.Call directly.
@@ -73,12 +74,16 @@ func (r *Recorder) Recent() []Event {
 	if r == nil || r.stats.Samples == 0 {
 		return nil
 	}
-	n := min(r.stats.Samples, uint64(len(r.recent)))
-	first := (r.stats.Samples - n) % uint64(len(r.recent))
-	events := make([]Event, n)
-	copied := copy(events, r.recent[first:])
-	copy(events[copied:], r.recent[:])
-	return events
+	return recent(r.recent[:], r.stats.Samples)
+}
+
+func recent[T any](ring []T, count uint64) []T {
+	n := min(count, uint64(len(ring)))
+	first := (count - n) % uint64(len(ring))
+	out := make([]T, n)
+	k := copy(out, ring[first:])
+	copy(out[k:], ring[:])
+	return out
 }
 
 type sample struct {

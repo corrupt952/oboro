@@ -287,6 +287,7 @@ type Thread struct {
 	status    threadStatus
 	mark      uint16
 	skipped   uint16
+	bare      bool
 	g         *State
 	stack     []Value
 	top       int32
@@ -295,7 +296,7 @@ type Thread struct {
 	tbc       []int32
 	parent    *Thread
 	from      int32
-	bare      bool
+	loopFrame int32
 	nGo       int32
 	hook      Value
 	err       Value

@@ -127,6 +127,10 @@ func TestREADME(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	measure, err := os.ReadFile("examples/meter/measure_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
 	src, _, _ := strings.Cut(string(self), "\nfunc TestREADME(")
 	flat := func(s string) string {
 		lines := strings.Split(strings.TrimSpace(s), "\n")
@@ -135,9 +139,9 @@ func TestREADME(t *testing.T) {
 		}
 		return "\n" + strings.Join(lines, "\n") + "\n"
 	}
-	src = flat(src)
+	src = flat(src + "\n" + string(measure))
 	blocks := strings.Split(string(readme), "```go\n")[1:]
-	if want := strings.Count(src, "\nfunc Example"); len(blocks) != want {
+	if want := strings.Count(src, "\nfunc Example") + strings.Count(src, "\nfunc Test"); len(blocks) != want {
 		t.Errorf("README has %d Go blocks, want %d", len(blocks), want)
 	}
 	for _, b := range blocks {
@@ -146,7 +150,7 @@ func TestREADME(t *testing.T) {
 			b = strings.TrimSuffix(strings.TrimSpace(body), "}")
 		}
 		if !strings.Contains(src, flat(b)) {
-			t.Errorf("not in example_readme_test.go:\n%s", b)
+			t.Errorf("missing README example in tests:\n%s", b)
 		}
 	}
 }

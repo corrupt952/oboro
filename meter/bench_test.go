@@ -42,6 +42,64 @@ func TestDisabledAllocations(t *testing.T) {
 	}
 }
 
+func TestBoundCallAllocations(t *testing.T) {
+	g := oboro.New()
+	defer g.Close()
+	f := load(t, g, "return")
+	args := []any{17, 25}
+	ctx := t.Context()
+	for _, r := range []*meter.Recorder{nil, {Every: 64}} {
+		run, runCtx := meter.Bind(f, r), meter.BindContext(f, r)
+		n := testing.AllocsPerRun(512, func() {
+			if _, err := run(args...); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := runCtx(ctx, args...); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if n != 0 {
+			t.Fatalf("bound calls with reusable arguments and no results allocated %v times", n)
+		}
+	}
+}
+
+func BenchmarkBoundArgs(b *testing.B) {
+	g := oboro.New(oboro.WithLibs(oboro.LibSafe))
+	defer g.Close()
+	fn, err := g.Load("local a, b = ...; return a + b", "=add")
+	if err != nil {
+		b.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		r    *meter.Recorder
+	}{
+		{"disabled", nil},
+		{"every64", &meter.Recorder{Every: 64}},
+	} {
+		b.Run(tc.name+"/variadic", func(b *testing.B) {
+			run := meter.Bind(fn, tc.r)
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := run(17, 25); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+		b.Run(tc.name+"/reuse", func(b *testing.B) {
+			run := meter.Bind(fn, tc.r)
+			args := []any{17, 25}
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := run(args...); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 func BenchmarkCall(b *testing.B) {
 	g := oboro.New()
 	defer g.Close()
@@ -142,4 +200,93 @@ func BenchmarkRecent(b *testing.B) {
 			_ = full.Recent()
 		}
 	})
+}
+
+func BenchmarkInspect(b *testing.B) {
+	for _, mode := range []string{"direct", "frames", "locals", "line", "pc", "memory"} {
+		b.Run(mode, func(b *testing.B) {
+			var frames [4]oboro.Frame
+			var locals [4]oboro.Local
+			g, f := inspectSetup(b, func(l *oboro.Thread) int {
+				switch mode {
+				case "frames":
+					if oboro.Frames(l.State(), frames[:]) != 3 {
+						b.Fatal(frames)
+					}
+				case "locals":
+					if oboro.Locals(l.State(), 1, locals[:]) != 2 {
+						b.Fatal(locals)
+					}
+				}
+				l.Push(31)
+				return 1
+			})
+			if mode == "line" || mode == "pc" {
+				ev := oboro.HookLine
+				if mode == "pc" {
+					ev = oboro.HookCount
+				}
+				var h meter.History
+				g.SetHook(ev, 1, func(oboro.HookInfo) error {
+					h.Record(g)
+					return nil
+				})
+				defer g.RemoveHook()
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				if v, err := f.Call(true); err != nil || len(v) != 1 {
+					b.Fatal(v, err)
+				}
+				if mode == "memory" {
+					g.UsedMemory()
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkBindTrace(b *testing.B) {
+	for _, mode := range []string{"direct", "off", "call64", "every1024", "every64", "every1"} {
+		b.Run(mode, func(b *testing.B) {
+			host := oboro.GoFn(func(l *oboro.Thread) int {
+				l.Push(31)
+				return 1
+			})
+			r := &meter.Recorder{Every: 64, Emit: meter.Trace}
+			if mode != "direct" && mode != "call64" {
+				host = meter.TraceHost(host, r)
+			}
+			_, fn := inspectSetup(b, host)
+			run := fn.CallContext
+			if mode == "call64" {
+				run = meter.BindContext(fn, r)
+			} else if mode != "direct" {
+				run = meter.BindTrace(fn, r)
+			}
+			switch mode {
+			case "every1":
+				r.Every = 1
+			case "every1024":
+				r.Every = 1024
+			}
+			if mode != "off" {
+				if trace.IsEnabled() {
+					b.Skip("tracing already active")
+				}
+				fr := trace.NewFlightRecorder(trace.FlightRecorderConfig{})
+				if err := fr.Start(); err != nil {
+					b.Fatal(err)
+				}
+				defer fr.Stop()
+			}
+			ctx := b.Context()
+			b.ReportAllocs()
+			for b.Loop() {
+				if v, err := run(ctx, true); err != nil || len(v) != 1 {
+					b.Fatal(v, err)
+				}
+			}
+		})
+	}
 }

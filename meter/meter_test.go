@@ -338,20 +338,26 @@ func TestZeroFunctionAndLimits(t *testing.T) {
 		t.Fatalf("mem limit stats=%+v recent=%+v", got, rm.Recent())
 	}
 
-	gInt := oboro.New()
+	gInt := oboro.New(oboro.WithStepLimit(100000))
 	defer gInt.Close()
-	loopFn := load(t, gInt, "while true do end")
-	var ri meter.Recorder
+	ready := make(chan struct{})
 	done := make(chan struct{})
+	if err := gInt.Set("ready", func() {
+		close(ready)
+		<-done
+	}); err != nil {
+		t.Fatal(err)
+	}
+	loopFn := load(t, gInt, "ready() while true do end")
+	var ri meter.Recorder
 	go func() {
-		time.Sleep(10 * time.Millisecond)
+		<-ready
 		gInt.Interrupt("stop")
 		close(done)
 	}()
 	_, err := meter.Bind(loopFn, &ri)()
-	<-done
-	if err == nil {
-		t.Fatal("expected interrupt error")
+	if err == nil || errors.Is(err, oboro.ErrStepLimit) {
+		t.Fatalf("expected interrupt error, got %v", err)
 	}
 	if got := ri.Stats(); got != (meter.Stats{Calls: 1, Errors: 1, Samples: 1}) || !ri.Recent()[0].Failed {
 		t.Fatalf("interrupt stats=%+v recent=%+v", got, ri.Recent())
@@ -427,17 +433,36 @@ func TestContext(t *testing.T) {
 	if got := rSample.Stats(); got != (meter.Stats{Calls: 6, Samples: 2}) {
 		t.Fatalf("BindContext sampling: %+v", got)
 	}
+}
 
-	midFn := load(t, g, "while true do end")
-	midCtx, midCancel := context.WithTimeout(t.Context(), 15*time.Millisecond)
-	defer midCancel()
-	var rMid meter.Recorder
-	if _, err := meter.BindContext(midFn, &rMid)(midCtx); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("mid cancel: %v", err)
-	}
-	if got := rMid.Stats(); got != (meter.Stats{Calls: 1, Errors: 1, Samples: 1}) || !rMid.Recent()[0].Failed {
-		t.Fatalf("mid cancel stats=%+v", got)
-	}
+func TestBoundDeadlineDuringCallback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := oboro.New(oboro.WithStepLimit(50000))
+		defer g.Close()
+		entered := false
+		if err := g.Set("wait", func(ctx context.Context) {
+			entered = true
+			<-ctx.Done()
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var r meter.Recorder
+		run := meter.BindContext(load(t, g, "if ... then wait() while true do end end return 42"), &r)
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		if _, err := run(ctx, true); !entered || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal(entered, err)
+		}
+		if v, err := run(t.Context(), false); err != nil || len(v) != 1 || v[0].String() != "42" {
+			t.Fatal(v, err)
+		}
+		if got := r.Stats(); got != (meter.Stats{Calls: 2, Errors: 1, Samples: 2}) {
+			t.Fatal(got)
+		}
+		if events := r.Recent(); len(events) != 2 || !events[0].Failed || events[0].Elapsed != time.Second || events[1].Failed {
+			t.Fatal(events)
+		}
+	})
 }
 
 func TestVirtualClock(t *testing.T) {
@@ -479,6 +504,28 @@ func TestHooks(t *testing.T) {
 		} else if !slices.Equal(got, want) {
 			t.Fatal(i, got, want)
 		}
+	}
+}
+
+func TestBoundProtectedError(t *testing.T) {
+	g := oboro.New()
+	defer g.Close()
+	fn := load(t, g, "if ... then return pcall(error, 'caught', 0) end error('uncaught', 0)")
+	var r meter.Recorder
+	run := meter.BindContext(fn, &r)
+	v, err := run(t.Context(), true)
+	if err != nil || len(v) != 2 || v[0].String() != "false" || v[1].String() != "caught" {
+		t.Fatal(v, err)
+	}
+	var luaErr *oboro.Error
+	if _, err := run(t.Context(), false); !errors.As(err, &luaErr) {
+		t.Fatal(err)
+	}
+	if got := r.Stats(); got != (meter.Stats{Calls: 2, Samples: 2, Errors: 1}) {
+		t.Fatal(got)
+	}
+	if got := r.Recent(); len(got) != 2 || got[0].Failed || !got[1].Failed {
+		t.Fatal(got)
 	}
 }
 
