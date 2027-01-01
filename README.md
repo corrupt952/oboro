@@ -4,24 +4,31 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/corrupt952/oboro.svg)](https://pkg.go.dev/github.com/corrupt952/oboro)
 [![Go Report Card](https://goreportcard.com/badge/github.com/corrupt952/oboro)](https://goreportcard.com/report/github.com/corrupt952/oboro)
 
-A pure Go Lua 5.5 interpreter and embeddable VM with zero external dependencies.
+oboro is a pure Go Lua 5.5 interpreter and embeddable VM with no external dependencies. Run Lua from Go or use the [standalone CLI](#standalone-cli).
 
 ## Features
 
-- **Lua 5.5 conformance**: `global` declarations and attributes, named vararg tables, `<const>` / `<close>`, coroutines, weak tables, `__gc` finalizers, and the standard libraries, verified against PUC-Rio Lua 5.5.1.
-- **Ergonomic Go embedding**: typed helpers (`Eval[T]`, `Get[T]`, `Call1[T]`), automatic Go function & struct conversion, `RegisterType`, lazy `SliceView`, `ToRef` / `Scope`, and `ConvertStrict`.
-- **Pre-compiled chunks**: compile once into an immutable `*CompiledChunk` and load across concurrent `State` instances.
-- **Sandboxing and limits**: `WithLibs(LibSafe)`, step limits, memory limits (`WithMemoryLimit` / `SetMemoryLimit`), timeouts, `context.Context` cancellation, and concurrent `Interrupt`.
+- Run Lua 5.5 scripts with `global` declarations, named vararg tables, `<const>`, `<close>`, coroutines, weak tables, and `__gc` finalizers. See [differences from PUC-Rio Lua](#differences-from-puc-rio-lua-55).
+- [Call Go functions from Lua](#go-functions-and-struct-conversion) and convert Lua tables to Go structs, slices, and maps.
+- [Compile a script once](#pre-compiled-chunks) and share the compiled chunk across independent VMs.
+- [Restrict libraries and resources](#sandboxing-and-limits), set deadlines, and cancel calls through `context.Context`.
+- [Measure Lua calls](#measuring-lua-calls) and trace Go callbacks with `meter`. Follow a failed price lookup and a retry in the [OpenTelemetry example](examples/otel/README.md).
 
-## Installation
+---
+
+## Quick start
+
+### Installation
+
+Run this command in a Go module using Go 1.27 or later.
 
 ```sh
 go get github.com/corrupt952/oboro
 ```
 
-Requires Go 1.27 or later.
+### Run Lua from Go
 
-## Quick Start
+Use `DoString` for multiple return values or `Eval[T]` for a single typed result.
 
 ```go
 package main
@@ -52,11 +59,15 @@ func main() {
 }
 ```
 
+---
+
 ## Embedding
+
+The [embedding examples](example_readme_test.go) use [`check(err)`](example_test.go) to panic on unexpected errors.
 
 ### Go functions and struct conversion
 
-Regular Go functions, structs (mapped by `lua:"name"` tags or `snake_case`), slices, maps, and `time.Duration` convert automatically. Errors returned by Go functions become Lua errors catchable by `pcall`.
+Register a Go function with `State.Set`. Lua can catch errors from the function with `pcall`. When converting a table to a struct, oboro matches fields by their `snake_case` names or `lua` tags. It also converts duration strings such as `"1.5s"` to `time.Duration`.
 
 ```go
 type Server struct {
@@ -88,13 +99,13 @@ check(g.Convert(g.Get("server"), &s))
 fmt.Println(s.Host, s.Port, s.Tags, s.Timeout, s.Env)
 ```
 
-For mutable Go references, lazy slices, strict field checks, type registration, and coroutines, see the [Go Reference](https://pkg.go.dev/github.com/corrupt952/oboro) and [`examples/plugin`](examples/plugin).
+See the [Go API reference](https://pkg.go.dev/github.com/corrupt952/oboro) for typed access with `Get[T]`, type registration with `RegisterType`, strict conversion with `ConvertStrict`, lazy slices with `SliceView`, and mutable references with `ToRef` and `Scope`.
 
-The plugin uses [`keywords`](keywords) to filter files before running Lua rules. In Go, `keywords.Compile(groups)` takes up to 64 groups of strings (`[][]string`) and returns a matcher and an error. You can share the matcher across goroutines. Bit `i` in the `uint64` returned by `matcher.Match(text)` is set when any string in group `i` occurs in the text. Matching is bytewise and case-sensitive. Empty groups and groups containing an empty string match every input.
+The [lint plugin example](examples/plugin/README.md) runs a Lua rule in a sandbox to find hardcoded colors in Swift code.
 
 ### Pre-compiled chunks
 
-Compile Lua source once with `Compile`, `CompileNamed`, or `CompileFile` and load the immutable `*CompiledChunk` into any number of `State` instances concurrently.
+Use `Compile`, `CompileNamed`, or `CompileFile` to create an immutable `*CompiledChunk`. Call `LoadChunk` once per state, then reuse the resulting function.
 
 ```go
 chunk, err := oboro.Compile(`local x = ...; return x * 2`, "double")
@@ -108,36 +119,9 @@ n, err := oboro.Call1[int](g, fn, 21)
 fmt.Println(n, err)
 ```
 
-### Measuring Lua calls
-
-Import [`github.com/corrupt952/oboro/meter`](meter) to measure selected calls from Go. For a loaded `fn`, create `r := &meter.Recorder{Every: 64}`, bind once with `run := meter.Bind(fn, r)`, then call `run(21)`. Use `meter.BindContext(fn, r)` for `run(ctx, 21)`. A nil recorder returns the original `fn.Call` or `fn.CallContext` method value. Only calls through the returned function are measured. Rebind to change recorders.
-
-`r.Stats()` counts all calls and returned errors. Both `Stats()` and `Recent()` are safe to call on a nil recorder. The zero value samples every call. With `Every: 64`, calls 64, 128 and so on are timed. `r.Recent()` copies the last 256 samples in completion order, each with a sequence number, elapsed time and failure flag. Set `Clock` to supply a clock in place of `time.Now`. Use each recorder from one goroutine at a time, including when reading it.
-
-`Emit` runs synchronously after each sample. Set `Emit: meter.Trace` to log `oboro.call` events to an active Go execution trace, including a [flight recorder](meter/meter_test.go). When tracing is disabled, `meter.Trace` is a zero-allocation no-op. The application starts and stops tracing and can take a snapshot with `FlightRecorder.WriteTo`. The events omit Lua arguments, results and error text.
-
-### Inspecting a running call
-
-From a Go callback, use `g := thread.State()` and pass a buffer such as `var frames [8]oboro.Frame` to `n := oboro.Frames(g, frames[:])`. The first `n` entries start with the current Go function at level 0. In a `State.SetHook` callback, level 0 is the function being observed. Stack inspection runs on the calling goroutine and works with `LibSafe`.
-
-Lua frames report the file or label, definition line, current line, zero-based PC and base opcode. Literal chunks appear as `[string]`. Names are best effort, missing lines are zero and Go frames use PC −1. A tail call can replace its caller. Use `oboro.Locals(g, level, buf)` to copy named Lua locals in declaration order. Both functions stop at the length of the destination and return the number written. A copied table still refers to the original object. Clear reused local buffers to release references.
-
-Use `run := meter.BindTrace(fn, r)` and register Go callbacks with `meter.TraceHost(callback, r)` using the same recorder. When Go tracing is active, each sampled call gets an `oboro.lua` task and each wrapped callback gets an `oboro.host` region. The trace logs the start, numeric caller positions and opcodes from the top eight frames, and the reason and best available line for a returned error. Set `Emit: meter.Trace` for completion events. The returned error retains its normal traceback. An error caught by Lua does not count as a failed call.
-
-To compare a caught callback error, a failed call and a successful retry, run the following commands from the repository root. In the trace viewer, open **User-defined tasks** and select `oboro.lua`. Only the second call has an `oboro.failure` event.
-
-```sh
-go test -run '^TestTraceHostRecovery$' -trace=oboro.trace ./meter
-go tool trace oboro.trace
-```
-
-For a short investigation, declare `var h meter.History` and call `h.Record(g)` in your hook. `h.Count()` counts observations, `h.Recent()` copies the last 256 top frames in order, and `h.Stack()` copies up to eight frames from the last observation. Start each investigation with an empty history. These snapshots include names and omit local values. A count hook with interval 1 can distinguish branches on the same line. Hooks change the execution path and can be expensive. At selected boundaries, `meter.TraceMemory(ctx, g)` writes the estimated live bytes to the trace. It skips the `g.UsedMemory()` scan when tracing is disabled.
-
 ### Sandboxing and limits
 
-When the VM detects a step limit, timeout or context cancellation, Lua's `pcall` and `xpcall` cannot catch it. Memory limits raise a catchable `ErrMemoryLimit`.
-
-Timeouts are cooperative. A Go callback can wait on `Thread.Context().Done()`. Returning `ctx.Err()` from the callback raises an ordinary error that Lua can catch. If the callback returns normally, the VM also checks for expiry before returning to the host. The `WithTimeout` deadline expires at the exact boundary.
+Use `WithLibs(LibSafe)` to restrict the standard libraries. This example also limits execution to 10 million steps, 64 MiB of estimated live Lua memory, and one second.
 
 ```go
 var out strings.Builder
@@ -157,11 +141,20 @@ check(g.Flush())
 fmt.Print(out.String())
 ```
 
+| Condition | Can Lua catch it with `pcall` or `xpcall`? |
+| --- | --- |
+| The VM detects a step limit, timeout, or context cancellation | No |
+| The VM raises `ErrMemoryLimit` | Yes |
+| A Go callback returns an error, including `ctx.Err()` | Yes |
+| Another goroutine calls `State.Interrupt` | Yes |
+
+Timeouts are cooperative. A Go callback can wait on `Thread.Context().Done()`. When a callback returns normally, the VM checks for expiry before returning to Go. Use `State.SetMemoryLimit` to change the memory limit after creating the state.
+
 ### Concurrency
 
-- A single `State` (and any `Value`, `Table`, `Function`, or `Coroutine` from it) must be used by **at most one goroutine at a time** and never shared across States.
-- Separate `State` instances may run concurrently in parallel goroutines and share an immutable `*CompiledChunk`.
-- `State.Interrupt` is safe to call from another goroutine (catchable); use `CallContext` for uncatchable cancellation.
+Use each `State` and its values from one goroutine at a time. Keep each `Value`, `Table`, `Function`, and `Coroutine` in the state that created it. For parallel execution, give each worker its own state and share only the compiled chunk.
+
+You can call `State.Interrupt` from another goroutine. To cancel a call even if Lua handles errors, pass a cancellable context to `CallContext`.
 
 ```go
 g := oboro.New()
@@ -176,7 +169,58 @@ g.Interrupt("")
 fmt.Println(strings.HasSuffix(err.Error(), "stopped"))
 ```
 
+---
+
+## Measuring Lua calls
+
+To time every call to a loaded `fn`, create `r := &meter.Recorder{Every: 1}` and bind it once with `run := meter.Bind(fn, r)`. Call `run(21)` and read `r.Recent()` for the duration and failure status.
+
+Run `go test -count=1 -v ./examples/meter` from the repository root to print the first sample. To try your own script, copy [`measure_test.go`](examples/meter/measure_test.go) into your module and adjust the package name, Lua source, and arguments.
+
+```go
+package meter_test
+
+import (
+	"testing"
+
+	"github.com/corrupt952/oboro"
+	"github.com/corrupt952/oboro/meter"
+)
+
+func TestMeasureLua(t *testing.T) {
+	g := oboro.New()
+	defer g.Close()
+	fn, err := g.Load("local x = ...; return x * 2", "=double")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r := &meter.Recorder{Every: 1, Emit: meter.Trace}
+	run := meter.BindTrace(fn, r)
+	_, err = run(t.Context(), 21)
+	for _, e := range r.Recent() {
+		t.Logf("call=%d elapsed=%s failed=%t", e.Sequence, e.Elapsed, e.Failed)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+```
+
+To see the call on a timeline, open **User-defined tasks** and select `oboro.lua` in the Go trace viewer.
+
+```sh
+go test -trace=oboro.trace ./examples/meter
+go tool trace oboro.trace
+```
+
+Access each recorder from one goroutine at a time. The [meter examples](examples/meter/README.md) show how to sample calls, trace Go callbacks, and inspect Lua frames and local variables.
+
+---
+
 ## Standalone CLI
+
+Build the interpreter from the repository root.
 
 ```sh
 make build
@@ -185,30 +229,32 @@ make build
 ./lua -i
 ```
 
-Supports `-e`, `-l`, `-i`, `-v`, `-E`, and `-W`.
+The CLI supports `-e`, `-l`, `-i`, `-v`, `-E`, and `-W`.
 
 ## Differences from PUC-Rio Lua 5.5
 
-- No C API or dynamic C modules (`package.loadlib` returns `nil, msg, "absent"`).
-- `string.dump` uses oboro's own bytecode format (incompatible with `luac`).
-- Collection is performed by Go's GC; `collectgarbage("count")` is an estimate.
-- `pairs` iteration order differs and string hash seeds are randomized per process.
-- `^` (floating-point power) can differ in the last ULP on a small fraction of inputs compared to glibc `pow`.
-- Recursive Lua call depth hits `stack overflow` earlier than C Lua (~200k frames vs ~500k frames). `C stack overflow` depth matches C Lua.
+- oboro has no C API and cannot load dynamic C modules. `package.loadlib` returns `nil, msg, "absent"`.
+- `string.dump` produces oboro bytecode, which is incompatible with `luac`.
+- Go's garbage collector manages memory. `collectgarbage("count")` reports an estimate.
+- `pairs` iteration order can differ. Each process uses a random string hash seed.
+- Floating-point exponentiation (`^`) can differ from glibc `pow` by one unit in the last place for some inputs.
+- Recursive Lua calls reach `stack overflow` at about 200,000 frames compared with about 500,000 in C Lua. The `C stack overflow` limit matches C Lua.
+
+---
 
 ## Development
 
-```sh
-make test           # go test -count=1 ./...
-make test-race      # go test -race -short -count=1 ./...
-make test-checkptr  # go test -gcflags=all=-d=checkptr -short -count=1 ./...
-make diff           # run 160 differential cases against Lua 5.5.1
-make lint           # golangci-lint run
-make build          # build ./lua CLI
-```
+[mise](https://mise.jdx.dev) supplies the Go and golangci-lint versions pinned in [`mise.toml`](mise.toml).
 
-[mise](https://mise.jdx.dev) provides `go` and `golangci-lint` at the versions pinned in [`mise.toml`](mise.toml).
+| Command | Purpose |
+| --- | --- |
+| `make test` | Run the test suite |
+| `make test-race` | Run short tests with the race detector |
+| `make test-checkptr` | Run short tests with pointer checks |
+| `make diff` | Run differential tests against PUC-Rio Lua 5.5.1 reference results |
+| `make lint` | Run golangci-lint |
+| `make build` | Build the `lua` executable |
 
 ## License
 
-MIT License - see [LICENSE](LICENSE) for details.
+[MIT](LICENSE)
